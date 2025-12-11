@@ -17,388 +17,382 @@
 
 #include "ccFrameBufferObject.h"
 
-// Qt
-#include <QOpenGLContext>
-#include <QDebug>
-
 // system
 #include <assert.h>
+#include <dlfcn.h> // AArch64 加载动态库函数
 
 ccFrameBufferObject::ccFrameBufferObject()
-	: m_isValid(false)
-	, m_width(0)
-	, m_height(0)
-	, m_depthTexture(0)
-	, m_ownDepthTexture(false)
-	, m_colorTexture(0)
-	, m_ownColorTexture(false)
-	, m_fboId(0)
+    : m_isValid(false)
+    , m_width(0)
+    , m_height(0)
+    , m_depthTexture(0)
+    , m_ownDepthTexture(false)
+    , m_colorTexture(0)
+    , m_ownColorTexture(false)
+    , m_fboId(0)
 {
-	// 提前初始化 GL 上下文（AArch64 关键）
-	QOpenGLContext* ctx = QOpenGLContext::currentContext();
-	if (!ctx) {
-		qWarning() << "ccFrameBufferObject: 无活跃的 OpenGL 上下文！";
-		m_isValid = false;
-		return;
-	}
+    // 第一步：初始化 Qt GL 函数
+    QOpenGLContext* ctx = QOpenGLContext::currentContext();
+    if (!ctx) {
+        qCritical() << "无活跃的 OpenGL 上下文！";
+        return;
+    }
 
-	// 预初始化 GL 函数（避免 init 时重复初始化）
-	#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
-	m_isValid = m_glFunc.initializeOpenGLFunctions() && m_glExtFunc.initializeOpenGLFunctions();
-	#else
-	m_isValid = m_glFunc.initializeOpenGLFunctions() && m_glExtFunc.initializeOpenGLFunctions();
-	#endif
+    #if defined(__aarch64__)
+    m_isValid = m_glFunc.initializeOpenGLFunctions();
+    // 第二步：初始化 FBO 扩展函数（AArch64 专用）
+    if (m_isValid) {
+        m_isValid = initFboExtensions();
+    }
+    #else
+    m_isValid = m_glFunc.initializeOpenGLFunctions();
+    #endif
 
-	if (!m_isValid) {
-		qCritical() << "ccFrameBufferObject: GL 函数初始化失败！";
-	}
+    if (!m_isValid) {
+        qCritical() << "GL 函数初始化失败！";
+    }
 }
 
 ccFrameBufferObject::~ccFrameBufferObject()
 {
-	reset();
+    reset();
+}
+
+// AArch64 手动加载 FBO 扩展函数
+bool ccFrameBufferObject::initFboExtensions()
+{
+    // 加载 GLES2 动态库
+    void* glesHandle = dlopen("libGLESv2.so", RTLD_LAZY);
+    if (!glesHandle) {
+        qCritical() << "加载 libGLESv2.so 失败：" << dlerror();
+        return false;
+    }
+
+    // 获取 FBO 扩展函数指针
+    glGenFramebuffersEXT = (PFNGLGENFRAMEBUFFERSEXTPROC)dlsym(glesHandle, "glGenFramebuffersEXT");
+    glBindFramebufferEXT = (PFNGLBINDFRAMEBUFFEREXTPROC)dlsym(glesHandle, "glBindFramebufferEXT");
+    glDeleteFramebuffersEXT = (PFNGLDELETEFRAMEBUFFERSEXTPROC)dlsym(glesHandle, "glDeleteFramebuffersEXT");
+    glCheckFramebufferStatusEXT = (PFNGLCHECKFRAMEBUFFERSTATUSEXTPROC)dlsym(glesHandle, "glCheckFramebufferStatusEXT");
+    glFramebufferTexture2DEXT = (PFNGLFRAMEBUFFERTEXTURE2DEXTPROC)dlsym(glesHandle, "glFramebufferTexture2DEXT");
+
+    // 检查函数是否加载成功
+    bool success = true;
+    if (!glGenFramebuffersEXT) { success = false; qCritical() << "glGenFramebuffersEXT 加载失败"; }
+    if (!glBindFramebufferEXT) { success = false; qCritical() << "glBindFramebufferEXT 加载失败"; }
+    if (!glDeleteFramebuffersEXT) { success = false; qCritical() << "glDeleteFramebuffersEXT 加载失败"; }
+    if (!glCheckFramebufferStatusEXT) { success = false; qCritical() << "glCheckFramebufferStatusEXT 加载失败"; }
+    if (!glFramebufferTexture2DEXT) { success = false; qCritical() << "glFramebufferTexture2DEXT 加载失败"; }
+
+    dlclose(glesHandle);
+    return success;
 }
 
 void ccFrameBufferObject::reset()
 {
-	if (!m_isValid)
-	{
-		return;
-	}
-	
-	deleteDepthTexture();
-	deleteColorTexture();
+    if (!m_isValid) {
+        return;
+    }
 
-	if (m_fboId != 0)
-	{
-		// AArch64 兼容：使用扩展函数删除 FBO
-		if (m_glExtFunc.hasOpenGLFeature(QOpenGLExtension_ARB_framebuffer_object::glDeleteFramebuffersARB)) {
-			m_glExtFunc.glDeleteFramebuffersARB(1, &m_fboId);
-		}
-		m_fboId = 0;
-	}
+    deleteDepthTexture();
+    deleteColorTexture();
 
-	m_width = m_height = 0;
-	m_isValid = false; // 重置有效性，init 时重新初始化
+    if (m_fboId != 0) {
+        #if defined(__aarch64__)
+        if (glDeleteFramebuffersEXT) {
+            glDeleteFramebuffersEXT(1, &m_fboId);
+        }
+        #else
+        m_glFunc.glDeleteFramebuffers(1, &m_fboId);
+        #endif
+        m_fboId = 0;
+    }
+
+    m_width = m_height = 0;
+    m_isValid = false;
 }
 
 bool ccFrameBufferObject::init(unsigned w, unsigned h)
 {
-	// 重新初始化 GL 函数（支持重复 init）
-	if (!m_isValid)
-	{
-		QOpenGLContext* ctx = QOpenGLContext::currentContext();
-		if (!ctx) {
-			qCritical() << "init: 无活跃的 OpenGL 上下文！";
-			return false;
-		}
+    if (!m_isValid) {
+        // 重新初始化 GL 函数
+        QOpenGLContext* ctx = QOpenGLContext::currentContext();
+        if (!ctx) {
+            qCritical() << "init: 无活跃的 OpenGL 上下文！";
+            return false;
+        }
 
-		#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
-		m_isValid = m_glFunc.initializeOpenGLFunctions() && m_glExtFunc.initializeOpenGLFunctions();
-		#else
-		m_isValid = m_glFunc.initializeOpenGLFunctions() && m_glExtFunc.initializeOpenGLFunctions();
-		#endif
+        #if defined(__aarch64__)
+        m_isValid = m_glFunc.initializeOpenGLFunctions() && initFboExtensions();
+        #else
+        m_isValid = m_glFunc.initializeOpenGLFunctions();
+        #endif
 
-		if (!m_isValid)
-		{
-			qCritical() << "init: GL 函数初始化失败！";
-			return false;
-		}
-	}
-	else
-	{
-		// 支持重新初始化
-		reset();
-	}
+        if (!m_isValid) {
+            qCritical() << "init: GL 函数初始化失败！";
+            return false;
+        }
+    } else {
+        reset();
+    }
 
-	m_width = w;
-	m_height = h;
+    m_width = w;
+    m_height = h;
 
-	// 创建 FBO（AArch64 兼容：使用 ARB 扩展接口）
-	m_glExtFunc.glGenFramebuffersARB(1, &m_fboId);
+    // 创建 FBO
+    #if defined(__aarch64__)
+    if (!glGenFramebuffersEXT) {
+        qCritical() << "glGenFramebuffersEXT 未加载！";
+        return false;
+    }
+    glGenFramebuffersEXT(1, &m_fboId);
+    #else
+    m_glFunc.glGenFramebuffers(1, &m_fboId);
+    #endif
 
-	// 验证 FBO 创建成功
-	if (m_fboId == 0) {
-		qCritical() << "init: FBO 创建失败 (w=" << w << ", h=" << h << ")";
-		m_isValid = false;
-		return false;
-	}
-
-	m_isValid = true;
-
-	return m_fboId != 0;
+    m_isValid = (m_fboId != 0);
+    return m_isValid;
 }
 
 bool ccFrameBufferObject::start()
 {
-	if (m_isValid && m_fboId != 0)
-	{
-		// AArch64 兼容：使用 ARB 扩展绑定 FBO
-		m_glExtFunc.glBindFramebufferARB(GL_FRAMEBUFFER_ARB, m_fboId);
-		return true;
-	}
-	else
-	{
-		return false;
-	}
+    if (m_isValid && m_fboId != 0) {
+        #if defined(__aarch64__)
+        if (glBindFramebufferEXT) {
+            glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, m_fboId);
+            return true;
+        }
+        #else
+        m_glFunc.glBindFramebuffer(GL_FRAMEBUFFER, m_fboId);
+        return true;
+        #endif
+    }
+    return false;
 }
 
 void ccFrameBufferObject::stop()
 {
-	if (m_isValid && m_fboId != 0)
-	{
-		// 解绑 FBO，恢复默认帧缓冲
-		m_glExtFunc.glBindFramebufferARB(GL_FRAMEBUFFER_ARB, 0);
-	}
+    if (m_isValid && m_fboId != 0) {
+        #if defined(__aarch64__)
+        if (glBindFramebufferEXT) {
+            glBindFramebufferEXT(GL_FRAMEBUFFER_EXT, 0);
+        }
+        #else
+        m_glFunc.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        #endif
+    }
 }
 
 void ccFrameBufferObject::deleteColorTexture()
 {
-	if (m_isValid && m_ownColorTexture && m_colorTexture != 0)
-	{
-		// AArch64 兼容：先检查纹理有效性
-		if (m_glFunc.glIsTexture(m_colorTexture)) {
-			m_glFunc.glDeleteTextures(1, &m_colorTexture);
-		}
-	}
-	m_colorTexture = 0;
-	m_ownColorTexture = false;
+    if (m_isValid && m_ownColorTexture && m_colorTexture != 0) {
+        if (m_glFunc.glIsTexture(m_colorTexture)) {
+            m_glFunc.glDeleteTextures(1, &m_colorTexture);
+        }
+    }
+    m_colorTexture = 0;
+    m_ownColorTexture = false;
 }
 
 void ccFrameBufferObject::deleteDepthTexture()
 {
-	if (m_isValid && m_ownDepthTexture && m_depthTexture != 0)
-	{
-		// AArch64 兼容：先检查纹理有效性
-		if (m_glFunc.glIsTexture(m_depthTexture)) {
-			m_glFunc.glDeleteTextures(1, &m_depthTexture);
-		}
-	}
-	m_depthTexture = 0;
-	m_ownDepthTexture = false;
+    if (m_isValid && m_ownDepthTexture && m_depthTexture != 0) {
+        if (m_glFunc.glIsTexture(m_depthTexture)) {
+            m_glFunc.glDeleteTextures(1, &m_depthTexture);
+        }
+    }
+    m_depthTexture = 0;
+    m_ownDepthTexture = false;
 }
 
-bool ccFrameBufferObject::initColor(GLint internalformat/*=GL_RGBA*/,
-									GLenum format/*=GL_RGBA*/,
-									GLenum type/*=GL_UNSIGNED_BYTE*/,
-									GLint minMagFilter/*=GL_NEAREST*/,
-									GLenum target/*=GL_TEXTURE_2D*/)
+bool ccFrameBufferObject::initColor(GLint internalformat,
+                                    GLenum format,
+                                    GLenum type,
+                                    GLint minMagFilter,
+                                    GLenum target)
 {
-	if (!m_isValid || m_fboId == 0)
-	{
-		assert(false);
-		return false;
-	}
+    if (!m_isValid || m_fboId == 0) {
+        assert(false);
+        return false;
+    }
 
-	// 创建颜色纹理（AArch64 GLES 2.0 兼容）
-	m_glFunc.glPushAttrib(GL_ENABLE_BIT);
-	m_glFunc.glEnable(GL_TEXTURE_2D);
+    m_glFunc.glPushAttrib(GL_ENABLE_BIT);
+    m_glFunc.glEnable(GL_TEXTURE_2D);
 
-	GLuint texID = 0;
-	m_glFunc.glGenTextures(1, &texID);
-	m_glFunc.glBindTexture(target, texID);
-	
-	// GLES 2.0 兼容：纹理参数设置
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_MAG_FILTER, minMagFilter);
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minMagFilter);
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-	
-	// AArch64 兼容：避免传递 nullptr（部分 GLES 驱动不支持）
-	m_glFunc.glTexImage2D(target, 0, internalformat, m_width, m_height, 0, format, type, (void*)0);
-	m_glFunc.glBindTexture(target, 0);
+    GLuint texID = 0;
+    m_glFunc.glGenTextures(1, &texID);
+    m_glFunc.glBindTexture(target, texID);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_MAG_FILTER, minMagFilter);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minMagFilter);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    m_glFunc.glTexImage2D(target, 0, internalformat, m_width, m_height, 0, format, type, (void*)0);
+    m_glFunc.glBindTexture(target, 0);
 
-	m_glFunc.glPopAttrib();
+    m_glFunc.glPopAttrib();
 
-	if (attachColor(texID, true, target))
-	{
-		return true;
-	}
-	else
-	{
-		m_glFunc.glDeleteTextures(1, &texID);
-		return false;
-	}
+    if (attachColor(texID, true, target)) {
+        return true;
+    } else {
+        m_glFunc.glDeleteTextures(1, &texID);
+        return false;
+    }
 }
 
-bool ccFrameBufferObject::attachColor(	GLuint texID,
-										bool ownTexture/*=false*/,
-										GLenum target/*=GL_TEXTURE_2D*/)
+bool ccFrameBufferObject::attachColor(GLuint texID,
+                                      bool ownTexture,
+                                      GLenum target)
 {
-	if (!m_isValid || m_fboId == 0)
-	{
-		assert(false);
-		return false;
-	}
+    if (!m_isValid || m_fboId == 0) {
+        assert(false);
+        return false;
+    }
 
-	if (texID != 0 && !m_glFunc.glIsTexture(texID))
-	{
-		qWarning() << "attachColor: 无效的纹理 ID (" << texID << ")";
-		assert(false);
-		return false;
-	}
+    if (texID != 0 && !m_glFunc.glIsTexture(texID)) {
+        qWarning() << "attachColor: 无效的纹理 ID (" << texID << ")";
+        assert(false);
+        return false;
+    }
 
-	if (!start())
-	{
-		return false;
-	}
+    if (!start()) {
+        return false;
+    }
 
-	// AArch64 兼容：使用 ARB 扩展附加颜色纹理
-	m_glExtFunc.glFramebufferTexture2DARB(
-		GL_FRAMEBUFFER_ARB, 
-		GL_COLOR_ATTACHMENT0_ARB, 
-		target, 
-		texID, 
-		0
-	);
-	
-	// 检查 FBO 状态
-	GLenum status = m_glExtFunc.glCheckFramebufferStatusARB(GL_FRAMEBUFFER_ARB);
+    // 附加颜色纹理
+    #if defined(__aarch64__)
+    if (glFramebufferTexture2DEXT) {
+        glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_COLOR_ATTACHMENT0_EXT, target, texID, 0);
+    } else {
+        qCritical() << "glFramebufferTexture2DEXT 未加载！";
+        stop();
+        return false;
+    }
+    #else
+    m_glFunc.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, target, texID, 0);
+    #endif
 
-	stop();
+    // 检查 FBO 状态
+    GLenum status = 0;
+    #if defined(__aarch64__)
+    if (glCheckFramebufferStatusEXT) {
+        status = glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT);
+    }
+    #else
+    status = m_glFunc.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    #endif
 
-	bool success = true;
-	switch (status)
-	{
-	case GL_FRAMEBUFFER_COMPLETE_ARB:
-		// 删除旧纹理，保存新纹理
-		deleteColorTexture();
-		m_colorTexture = texID;
-		m_ownColorTexture = ownTexture;
-		break;
-	
-	default:
-		qDebug("[%s line %d] OpenGL Error: FBO 状态码 = %d", __FILE__, __LINE__, status);
-		success = false;
-		break;
-	}
+    stop();
 
-	return success;
+    bool success = true;
+    switch (status) {
+        case GL_FRAMEBUFFER_COMPLETE_EXT:
+        case GL_FRAMEBUFFER_COMPLETE:
+            deleteColorTexture();
+            m_colorTexture = texID;
+            m_ownColorTexture = ownTexture;
+            break;
+        default:
+            qDebug("[%s line %d] OpenGL Error: FBO 状态码 = %d", __FILE__, __LINE__, status);
+            success = false;
+            break;
+    }
+
+    return success;
 }
 
-bool ccFrameBufferObject::initDepth(GLint wrapParam/*=GL_CLAMP_TO_EDGE*/, // GLES2 无 CLAMP_TO_BORDER
-	GLenum internalFormat/*=GL_DEPTH_COMPONENT24*/,
-	GLint minMagFilter/*=GL_NEAREST*/,
-	GLenum target/*=GL_TEXTURE_2D*/)
+bool ccFrameBufferObject::initDepth(GLint wrapParam,
+                                    GLenum internalFormat,
+                                    GLint minMagFilter,
+                                    GLenum target)
 {
-	if (!m_isValid || m_fboId == 0)
-	{
-		assert(false);
-		return false;
-	}
+    if (!m_isValid || m_fboId == 0) {
+        assert(false);
+        return false;
+    }
 
-	if (!start())
-	{
-		return false;
-	}
+    if (!start()) {
+        return false;
+    }
 
-	// 创建深度纹理（AArch64 GLES 2.0 兼容）
-	m_glFunc.glPushAttrib(GL_ENABLE_BIT);
-	m_glFunc.glEnable(GL_TEXTURE_2D);
+    m_glFunc.glPushAttrib(GL_ENABLE_BIT);
+    m_glFunc.glEnable(GL_TEXTURE_2D);
 
-	GLuint texID = 0;
-	m_glFunc.glGenTextures(1, &texID);
-	m_glFunc.glBindTexture(target, texID);
-	
-	// GLES 2.0 兼容：调整深度纹理参数
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_S, wrapParam);
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_T, wrapParam);
-	
-	// AArch64 兼容：GLES 2.0 不支持 GL_DEPTH_TEXTURE_MODE，跳过该参数
-	#if !defined(Q_OS_LINUX) || (!defined(__arm__) && !defined(__aarch64__))
-	m_glFunc.glTexParameteri(target, GL_DEPTH_TEXTURE_MODE, GL_LUMINANCE);
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_COMPARE_MODE, GL_NONE);
-	#endif
-	
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minMagFilter);
-	m_glFunc.glTexParameteri(target, GL_TEXTURE_MAG_FILTER, minMagFilter);
-	
-	// AArch64 兼容：调整深度纹理格式（GLES 2.0 仅支持 GL_DEPTH_COMPONENT16/24）
-	GLenum glesInternalFormat = internalFormat;
-	#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
-	if (internalFormat == GL_DEPTH_COMPONENT32F) {
-		glesInternalFormat = GL_DEPTH_COMPONENT24; // GLES 2.0 兼容格式
-	}
-	#endif
-	
-	// AArch64 兼容：避免传递 nullptr
-	m_glFunc.glTexImage2D(
-		target, 
-		0, 
-		glesInternalFormat, 
-		m_width, 
-		m_height, 
-		0, 
-		GL_DEPTH_COMPONENT, 
-		GL_UNSIGNED_INT, 
-		(void*)0
-	);
-	
-	m_glFunc.glBindTexture(target, 0);
-	m_glFunc.glPopAttrib();
+    GLuint texID = 0;
+    m_glFunc.glGenTextures(1, &texID);
+    m_glFunc.glBindTexture(target, texID);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_S, wrapParam);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_WRAP_T, wrapParam);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_MIN_FILTER, minMagFilter);
+    m_glFunc.glTexParameteri(target, GL_TEXTURE_MAG_FILTER, minMagFilter);
+    m_glFunc.glTexImage2D(target, 0, internalFormat, m_width, m_height, 0, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, (void*)0);
+    m_glFunc.glBindTexture(target, 0);
 
-	if (attachDepth(texID, true, target))
-	{
-		return true;
-	}
-	else
-	{
-		m_glFunc.glDeleteTextures(1, &texID);
-		return false;
-	}
+    m_glFunc.glPopAttrib();
+
+    if (attachDepth(texID, true, target)) {
+        return true;
+    } else {
+        m_glFunc.glDeleteTextures(1, &texID);
+        return false;
+    }
 }
 
-bool ccFrameBufferObject::attachDepth(	GLuint texID,
-										bool ownTexture/*=false*/,
-										GLenum target/*=GL_TEXTURE_2D*/)
+bool ccFrameBufferObject::attachDepth(GLuint texID,
+                                      bool ownTexture,
+                                      GLenum target)
 {
-	if (!m_isValid || m_fboId == 0)
-	{
-		assert(false);
-		return false;
-	}
+    if (!m_isValid || m_fboId == 0) {
+        assert(false);
+        return false;
+    }
 
-	if (texID != 0 && !m_glFunc.glIsTexture(texID))
-	{
-		qWarning() << "attachDepth: 无效的纹理 ID (" << texID << ")";
-		assert(false);
-		return false;
-	}
+    if (texID != 0 && !m_glFunc.glIsTexture(texID)) {
+        qWarning() << "attachDepth: 无效的纹理 ID (" << texID << ")";
+        assert(false);
+        return false;
+    }
 
-	if (!start())
-	{
-		return false;
-	}
+    if (!start()) {
+        return false;
+    }
 
-	// AArch64 兼容：使用 ARB 扩展附加深度纹理
-	m_glExtFunc.glFramebufferTexture2DARB(
-		GL_FRAMEBUFFER_ARB, 
-		GL_DEPTH_ATTACHMENT_ARB, 
-		target, 
-		texID, 
-		0
-	);
-	
-	// 检查 FBO 状态
-	GLenum status = m_glExtFunc.glCheckFramebufferStatusARB(GL_FRAMEBUFFER_ARB);
+    // 附加深度纹理
+    #if defined(__aarch64__)
+    if (glFramebufferTexture2DEXT) {
+        glFramebufferTexture2DEXT(GL_FRAMEBUFFER_EXT, GL_DEPTH_ATTACHMENT_EXT, target, texID, 0);
+    } else {
+        qCritical() << "glFramebufferTexture2DEXT 未加载！";
+        stop();
+        return false;
+    }
+    #else
+    m_glFunc.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, target, texID, 0);
+    #endif
 
-	stop();
+    // 检查 FBO 状态
+    GLenum status = 0;
+    #if defined(__aarch64__)
+    if (glCheckFramebufferStatusEXT) {
+        status = glCheckFramebufferStatusEXT(GL_FRAMEBUFFER_EXT);
+    }
+    #else
+    status = m_glFunc.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    #endif
 
-	bool success = true;
-	switch (status)
-	{
-	case GL_FRAMEBUFFER_COMPLETE_ARB:
-		// 删除旧纹理，保存新纹理
-		deleteDepthTexture();
-		m_depthTexture = texID;
-		m_ownDepthTexture = ownTexture;
-		break;
-	
-	default:
-		qDebug("[%s line %d] OpenGL Error: FBO 状态码 = %d", __FILE__, __LINE__, status);
-		success = false;
-		break;
-	}
+    stop();
 
-	return success;
+    bool success = true;
+    switch (status) {
+        case GL_FRAMEBUFFER_COMPLETE_EXT:
+        case GL_FRAMEBUFFER_COMPLETE:
+            deleteDepthTexture();
+            m_depthTexture = texID;
+            m_ownDepthTexture = ownTexture;
+            break;
+        default:
+            qDebug("[%s line %d] OpenGL Error: FBO 状态码 = %d", __FILE__, __LINE__, status);
+            success = false;
+            break;
+    }
+
+    return success;
 }

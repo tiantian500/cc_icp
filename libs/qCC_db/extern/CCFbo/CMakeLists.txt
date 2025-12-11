@@ -67,17 +67,18 @@ target_include_directories(${PROJECT_NAME}
 )
 
 # 4. 链接依赖（AArch64 GLES 系统库）
+
 target_link_libraries(${PROJECT_NAME}
     PUBLIC
     Qt5::Core
     Qt5::Gui
     Qt5::OpenGL
     Qt5::OpenGLExtensions
-    # AArch64 必需的 GLES/EGL 库
+    # AArch64 必需的库
     GLESv2
     EGL
     pthread
-    dl
+    dl  # 新增：加载动态库函数（dlsym/dlopen）
 )
 
 # 5. 目标属性配置
