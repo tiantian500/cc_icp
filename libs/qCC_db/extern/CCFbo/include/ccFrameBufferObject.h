@@ -18,9 +18,20 @@
 
 #include "CCFbo.h"
 
-//Qt
+// Qt
 #include <QOpenGLExtensions>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
+
+// 跨平台 GL 函数接口适配（核心修复 AArch64 兼容性）
+#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
+// AArch64/ARM 平台：使用 GLES 2.0 接口 + FBO 扩展
+#include <QOpenGLFunctions_ES2>
+#include <QOpenGLExtension_ARB_framebuffer_object>
+#else
+// 桌面平台（x86）：保留原 2.1 接口
 #include <QOpenGLFunctions_2_1>
+#endif
 
 //! F.B.O. encapsulation
 /** Compared to the QOpenGLFramebufferObject class, this one offers the possibility to:
@@ -76,6 +87,9 @@ protected: //methods
 	//! Deletes/releases the depth texture
 	void deleteDepthTexture();
 
+	//! 初始化 GL 函数接口（跨平台适配）
+	bool initGLFunctions();
+
 protected: //members
 
 	//! FBO validity
@@ -101,7 +115,15 @@ protected: //members
 	//! ID
 	GLuint m_fboId;
 
-	// For portability, we need to use 2.1 + extensions to get FBOs
+	// 跨平台 GL 函数对象（核心修改）
+	#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
+	// AArch64/ARM 平台：GLES 2.0 函数对象
+	QOpenGLFunctions_ES2 m_glFunc;
+	#else
+	// 桌面平台：保留原 2.1 函数对象
 	QOpenGLFunctions_2_1 m_glFunc;
+	#endif
+
+	// FBO 扩展函数（跨平台兼容）
 	QOpenGLExtension_ARB_framebuffer_object	m_glExtFunc;
 };
