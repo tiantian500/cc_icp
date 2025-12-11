@@ -1,0 +1,80 @@
+cmake_minimum_required(VERSION 3.10)
+project(cc_icp_demo)
+
+set(CMAKE_CXX_STANDARD 11)
+set(CMAKE_BUILD_TYPE Release)
+list( APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/" )
+include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Install.cmake)
+find_package(Qt5 REQUIRED COMPONENTS 
+  Core 
+  Concurrent 
+  OpenGL          # 新增：CC_FBO_LIB/QCC_DB_LIB 必需
+  OpenGLExtensions # 新增：CC_FBO_LIB 必需
+  # Widgets （若ICP逻辑无需界面，可移除；若依赖则保留）
+)
+find_package(OpenMP REQUIRED)
+add_subdirectory( libs )
+
+# ========== 核心：CloudCompare 所有核心头文件目录 ==========
+set(CC_CORE_EXPORT_INCLUDE "/home/tt110/Study/CloudCompare/build/libs/qCC_db/extern/CCCoreLib/exports")
+set(CC_CORE_INCLUDES
+  /home/tt110/Study/calib_targetless/calib_indoor_robot_data_process/cc_icp/cc/qCC_db/include
+  /home/tt110/Study/calib_targetless/calib_indoor_robot_data_process/cc_icp/cc/qCC_db/extern/CCCoreLib/include
+  # /home/tt110/Study/CloudCompare/qCC
+  # /home/tt110/Study/CloudCompare/libs/CCAppCommon/include
+  # /home/tt110/Study/CloudCompare/libs/qCC_glWindow/include
+  # /home/tt110/Study/CloudCompare/libs/qCC_io/include
+  ${CC_CORE_EXPORT_INCLUDE}
+)
+
+# ========== PCL 依赖 ==========
+find_package(PCL REQUIRED COMPONENTS io common visualization)
+set(PCL_INCLUDES
+  ${PCL_INCLUDE_DIRS}
+)
+
+# ========== 全局头文件路径 ==========
+include_directories(
+  ${CC_CORE_INCLUDES}
+  ${PCL_INCLUDES}
+)
+
+# ========== 库路径（指向 CCCoreLib 真实目录） ==========
+link_directories(
+  /home/tt110/Study/CloudCompare/build/libs/qCC_db/extern/CCCoreLib  # CCCoreLib 库目录
+  /home/tt110/Study/CloudCompare/build/libs/qCC_db                # QCC_DB_LIB 库目录
+  # /usr/local/lib/cloudcompare
+  ${PCL_LIBRARY_DIRS}
+)
+
+# ========== 依赖查找 ==========
+find_package(Qt5 REQUIRED COMPONENTS Core Widgets OpenGL Concurrent)
+find_package(OpenMP REQUIRED)
+
+# ========== 编译 & 链接 ==========
+add_executable(cc_icp_demo src/icp_cc.cpp)
+
+# 核心修复：仅保留正确的 CC_CORE_LIB_USES_FLOAT 宏，删除 PointCoordinateType 宏！
+target_compile_definitions(cc_icp_demo PRIVATE
+  CC_CORE_LIB_USES_FLOAT  # 仅这一行，删除其他错误宏
+)
+
+# 链接库（直接用库名）
+target_link_libraries(cc_icp_demo PRIVATE
+  CCCoreLib          
+  QCC_DB_LIB
+  ${PCL_LIBRARIES}
+  Qt5::Core
+  Qt5::Widgets
+  Qt5::OpenGL
+  Qt5::Concurrent
+  OpenMP::OpenMP_CXX
+  pthread
+  ${PCL_LIBRARIES}
+)
+
+# 运行时路径
+set_target_properties(cc_icp_demo PROPERTIES
+  INSTALL_RPATH "/home/tt110/Study/CloudCompare/build/libs/qCC_db/extern/CCCoreLib:/home/tt110/Study/CloudCompare/build/libs/qCC_db:${PCL_LIBRARY_DIRS}"
+  BUILD_WITH_INSTALL_RPATH ON
+)
