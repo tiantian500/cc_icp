@@ -336,9 +336,9 @@ bool ccFrameBufferObject::initDepth(GLint wrapParam,
     }
 }
 
-bool ccFrameBufferObject::attachDepth(GLuint texID,
+bool ccFrameBufferObject::attachDepth(EGLuint texID,
                                       bool ownTexture,
-                                      GLenum target)
+                                      EGLenum target)
 {
     if (!m_isValid || m_fboId == 0) {
         assert(false);
