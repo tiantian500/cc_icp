@@ -16,6 +16,17 @@
 //#                                                                        #
 //##########################################################################
 
+// ========== AArch64 GLES 2.0 基础类型定义（必须放在最前面）==========
+#ifdef __aarch64__
+#define GL_GLEXT_PROTOTYPES
+#include <GLES2/gl2.h>          // 核心：定义 GLenum/GLuint/GLsizei 等基础类型
+#include <GLES2/gl2ext.h>       // GLES2 扩展
+#include <EGL/egl.h>            // EGL 上下文（AArch64 必需）
+// 屏蔽 GLES3 头文件，避免冲突
+#define GL31_H
+#define GL3_H
+#endif
+
 #include "CCFbo.h"
 
 // Qt
@@ -23,13 +34,13 @@
 #include <QOpenGLContext>
 #include <QOpenGLFunctions>
 
-// 跨平台 GL 函数接口适配（核心修复 AArch64 兼容性）
-#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
-// AArch64/ARM 平台：使用 GLES 2.0 接口 + FBO 扩展
+// 跨平台 GL 函数接口适配
+#if defined(__aarch64__)
+// AArch64 平台：GLES 2.0 接口
 #include <QOpenGLFunctions_ES2>
 #include <QOpenGLExtension_ARB_framebuffer_object>
 #else
-// 桌面平台（x86）：保留原 2.1 接口
+// 桌面平台：保留原 2.1 接口
 #include <QOpenGLFunctions_2_1>
 #endif
 
@@ -62,7 +73,7 @@ public:
 						GLenum target = GL_TEXTURE_2D);
 
 	bool initDepth(	GLint wrapParam = GL_CLAMP_TO_BORDER,
-					GLenum internalFormat = GL_DEPTH_COMPONENT32F,
+					GLenum internalFormat = GL_DEPTH_COMPONENT24, // 替换为 GLES2 支持的格式
 					GLint minMagFilter = GL_NEAREST,
 					GLenum textureTarget = GL_TEXTURE_2D);
 
@@ -86,9 +97,6 @@ protected: //methods
 
 	//! Deletes/releases the depth texture
 	void deleteDepthTexture();
-
-	//! 初始化 GL 函数接口（跨平台适配）
-	bool initGLFunctions();
 
 protected: //members
 
@@ -115,15 +123,13 @@ protected: //members
 	//! ID
 	GLuint m_fboId;
 
-	// 跨平台 GL 函数对象（核心修改）
-	#if defined(Q_OS_LINUX) && (defined(__arm__) || defined(__aarch64__))
-	// AArch64/ARM 平台：GLES 2.0 函数对象
+	// 跨平台 GL 函数对象
+	#if defined(__aarch64__)
 	QOpenGLFunctions_ES2 m_glFunc;
 	#else
-	// 桌面平台：保留原 2.1 函数对象
 	QOpenGLFunctions_2_1 m_glFunc;
 	#endif
 
-	// FBO 扩展函数（跨平台兼容）
+	// FBO 扩展函数
 	QOpenGLExtension_ARB_framebuffer_object	m_glExtFunc;
 };

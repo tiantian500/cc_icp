@@ -10,16 +10,31 @@ if (CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64|arm64")
     # 强制启用 OpenGL ES 2.0（关键）
     set(QT_OPENGL_ES_2 ON CACHE BOOL "Force Qt to use OpenGL ES 2.0")
     add_definitions(
-        -DQT_OPENGL_ES_2          # 禁用 QOpenGLFunctions_2_1，启用 ES 2.0
-        -DGL_ES_VERSION_2_0       # 声明 GLES 2.0 版本
-        -DQT_NO_OPENGL_ES_1       # 禁用 ES 1.0，避免冲突
-        # FBO 扩展宏定义（解决 EXT/ARB 宏冲突）
-        -DGL_FRAMEBUFFER=GL_FRAMEBUFFER_ARB
-        -DGL_COLOR_ATTACHMENT0=GL_COLOR_ATTACHMENT0_ARB
-        -DGL_DEPTH_ATTACHMENT=GL_DEPTH_ATTACHMENT_ARB
-        -DGL_FRAMEBUFFER_EXT=GL_FRAMEBUFFER_ARB
-        -DGL_COLOR_ATTACHMENT0_EXT=GL_COLOR_ATTACHMENT0_ARB
-        -DGL_DEPTH_ATTACHMENT_EXT=GL_DEPTH_ATTACHMENT_ARB
+    -DQT_OPENGL_ES_2
+    -DGL_ES_VERSION_2_0
+    -DQT_NO_OPENGL_ES_1
+    # 核心：屏蔽 GLES3 头文件，避免类型冲突
+    -DGL31_H
+    -DGL3_H
+    -DGL_GLEXT_PROTOTYPES
+    # FBO 宏映射
+    -DGL_FRAMEBUFFER=GL_FRAMEBUFFER_ARB
+    -DGL_COLOR_ATTACHMENT0=GL_COLOR_ATTACHMENT0_ARB
+    -DGL_DEPTH_ATTACHMENT=GL_DEPTH_ATTACHMENT_ARB
+    -DGL_FRAMEBUFFER_EXT=GL_FRAMEBUFFER_ARB
+    -DGL_COLOR_ATTACHMENT0_EXT=GL_COLOR_ATTACHMENT0_ARB
+    -DGL_DEPTH_ATTACHMENT_EXT=GL_DEPTH_ATTACHMENT_ARB
+)
+
+    # 强制指定仅包含 GLES2 头文件路径，排除 GLES3
+    target_include_directories(${PROJECT_NAME}
+        PUBLIC
+        ${CMAKE_CURRENT_SOURCE_DIR}/include
+        /usr/include/GLES2          # 优先 GLES2
+        /usr/include/EGL
+        /usr/lib/qt5/include/QtOpenGL
+        # 屏蔽 GLES3 路径
+        -isystem /usr/include/GLES3
     )
 endif()
 

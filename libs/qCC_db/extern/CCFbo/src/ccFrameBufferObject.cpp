@@ -276,10 +276,10 @@ bool ccFrameBufferObject::attachColor(	GLuint texID,
 	return success;
 }
 
-bool ccFrameBufferObject::initDepth(GLint wrapParam/*=GL_CLAMP_TO_BORDER*/,
-									GLenum internalFormat/*=GL_DEPTH_COMPONENT32*/,
-									GLint minMagFilter/*=GL_NEAREST*/,
-									GLenum target/*=GL_TEXTURE_2D*/)
+bool ccFrameBufferObject::initDepth(GLint wrapParam/*=GL_CLAMP_TO_EDGE*/, // GLES2 无 CLAMP_TO_BORDER
+	GLenum internalFormat/*=GL_DEPTH_COMPONENT24*/,
+	GLint minMagFilter/*=GL_NEAREST*/,
+	GLenum target/*=GL_TEXTURE_2D*/)
 {
 	if (!m_isValid || m_fboId == 0)
 	{
