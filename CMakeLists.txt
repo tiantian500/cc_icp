@@ -30,6 +30,13 @@ else()
     set(CCCORELIB_COMPILE_OPTIONS -O3)
 endif()
 
+# ========== 1. 导入自定义脚本（可选） ==========
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Install.cmake")
+    include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Install.cmake)
+else()
+    message(WARNING "Install.cmake not found in cmake/ directory (optional)")
+endif()
+
 # ========== 查找系统依赖 ==========
 find_package(OpenMP)
 if(OpenMP_FOUND)
@@ -39,6 +46,7 @@ else()
     set(OPENMP_LIBS "")
 endif()
 
+# PCL（核心依赖）
 find_package(PCL REQUIRED COMPONENTS io common visualization)
 include_directories(${PCL_INCLUDE_DIRS})
 link_directories(${PCL_LIBRARY_DIRS})
@@ -56,9 +64,9 @@ if(NOT EXISTS ${CCCORELIB_ROOT}/CMakeLists.txt)
 endif()
 
 # ========== 步骤1：先创建导出目录 ==========
-set(CCCORELIB_EXPORT_DIR "${CMAKE_BINARY_DIR}/CCCoreLib_build/exports")
-file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
-message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
+# set(CCCORELIB_EXPORT_DIR "${CMAKE_BINARY_DIR}/CCCoreLib_build/exports")
+# file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
+# message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
 
 # ========== 步骤2：先通过add_subdirectory创建CCCoreLib目标 ==========
 # 修复CACHE语法（CMake 3.10.2兼容）
@@ -75,7 +83,7 @@ endif()
 
 # 编译CCCoreLib（先创建目标）
 add_subdirectory(${CCCORELIB_ROOT} 
-                 ${CMAKE_BINARY_DIR}/CCCoreLib_build 
+                #  ${CMAKE_BINARY_DIR}/CCCoreLib_build 
                  EXCLUDE_FROM_ALL)
 
 # ========== 步骤3：目标创建后，再修改其属性（核心修复） ==========
