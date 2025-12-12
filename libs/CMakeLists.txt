@@ -1,2 +1,2 @@
 # add_subdirectory( CCFbo )
-add_subdirectory( qCC_db )
+add_subdirectory( CCCoreLib )

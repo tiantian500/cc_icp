@@ -7,7 +7,7 @@ add_subdirectory( include )
 add_subdirectory( src )
 
 add_subdirectory( extern/CCCoreLib EXCLUDE_FROM_ALL )
-add_subdirectory( extern/CCFbo EXCLUDE_FROM_ALL )
+# add_subdirectory( extern/CCFbo EXCLUDE_FROM_ALL )
 
 find_package( Qt5
     COMPONENTS
@@ -19,12 +19,13 @@ find_package( Qt5
 )
 target_link_libraries( ${PROJECT_NAME}
     CCCoreLib
-    CC_FBO_LIB
+    # CC_FBO_LIB
 )
 
 target_compile_definitions( ${PROJECT_NAME} PRIVATE QCC_DB_LIBRARY_BUILD QT_NO_KEYWORDS )
 
 target_link_libraries( ${PROJECT_NAME}
+    Qt5::Core
 	Qt5::OpenGL
 	Qt5::OpenGLExtensions
     Qt5::Gui
