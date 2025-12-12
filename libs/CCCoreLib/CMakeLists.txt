@@ -89,8 +89,16 @@ install(
 		include/CCCoreLib
 )
 
+# target_include_directories( CCCoreLib
+# 	PUBLIC
+# 		$<BUILD_INTERFACE:${CCCORELIB_EXPORT_DIR}>
+# 		$<INSTALL_INTERFACE:include/CCCoreLib>
+# )
+
+# 找到原有 target_include_directories 代码，修改为：
 target_include_directories( CCCoreLib
 	PUBLIC
+		${CCCORELIB_EXPORT_DIR}  # 直接添加绝对路径（关键修复）
 		$<BUILD_INTERFACE:${CCCORELIB_EXPORT_DIR}>
 		$<INSTALL_INTERFACE:include/CCCoreLib>
 )
