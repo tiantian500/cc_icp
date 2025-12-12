@@ -63,10 +63,13 @@ if(NOT EXISTS ${CCCORELIB_ROOT}/CMakeLists.txt)
     message(FATAL_ERROR "CCCoreLib CMakeLists.txt not found!")
 endif()
 
-# ========== 步骤1：先创建导出目录 ==========
-# set(CCCORELIB_EXPORT_DIR "${CMAKE_BINARY_DIR}/CCCoreLib_build/exports")
-# file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
-# message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
+# ========== 恢复：创建导出目录 ==========
+set(CCCORELIB_EXPORT_DIR "${CMAKE_BINARY_DIR}/CCCoreLib_build/exports")
+file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
+message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
+
+# ========== 恢复：指定CCCoreLib二进制目录 ==========
+
 
 # ========== 步骤2：先通过add_subdirectory创建CCCoreLib目标 ==========
 # 修复CACHE语法（CMake 3.10.2兼容）
@@ -81,29 +84,42 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.11)
     set(CMAKE_EXPORT_NO_PACKAGE_REGISTRY ON CACHE BOOL "Disable package registry export" FORCE)
 endif()
 
-# 编译CCCoreLib（先创建目标）
+# # 编译CCCoreLib（先创建目标）
+# add_subdirectory(${CCCORELIB_ROOT} 
+#                 #  ${CMAKE_BINARY_DIR}/CCCoreLib_build 
+#                  EXCLUDE_FROM_ALL)
+
+# # ========== 步骤3：目标创建后，再修改其属性（核心修复） ==========
+# if(TARGET CCCoreLib)
+#     # 强制指定链接语言为C++（解决linker language错误）
+#     set_target_properties(CCCoreLib PROPERTIES
+#         LINKER_LANGUAGE CXX
+#         COMPILE_OPTIONS "${CCCORELIB_COMPILE_OPTIONS}"  # 传递ARM编译选项
+#     )
+#     message(STATUS "✅ CCCoreLib target found, set linker language to CXX")
+# else()
+#     message(FATAL_ERROR "❌ CCCoreLib target not created by add_subdirectory!")
+# endif()
+
+# # ========== 全局头文件路径 ==========
+# include_directories(
+#     ${CMAKE_CURRENT_SOURCE_DIR}/src
+#     ${CCCORELIB_ROOT}/include
+#     ${CCCORELIB_ROOT}/include/CCCoreLib
+#     ${CCCORELIB_EXPORT_DIR}  # 添加导出目录到包含路径
+#     ${PCL_INCLUDE_DIRS}
+# )
+
 add_subdirectory(${CCCORELIB_ROOT} 
-                #  ${CMAKE_BINARY_DIR}/CCCoreLib_build 
+                 ${CMAKE_BINARY_DIR}/CCCoreLib_build  # 恢复二进制目录
                  EXCLUDE_FROM_ALL)
 
-# ========== 步骤3：目标创建后，再修改其属性（核心修复） ==========
-if(TARGET CCCoreLib)
-    # 强制指定链接语言为C++（解决linker language错误）
-    set_target_properties(CCCoreLib PROPERTIES
-        LINKER_LANGUAGE CXX
-        COMPILE_OPTIONS "${CCCORELIB_COMPILE_OPTIONS}"  # 传递ARM编译选项
-    )
-    message(STATUS "✅ CCCoreLib target found, set linker language to CXX")
-else()
-    message(FATAL_ERROR "❌ CCCoreLib target not created by add_subdirectory!")
-endif()
-
-# ========== 全局头文件路径 ==========
+# ========== 保留：导出目录加入包含路径 ==========
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CCCORELIB_ROOT}/include
     ${CCCORELIB_ROOT}/include/CCCoreLib
-    ${CCCORELIB_EXPORT_DIR}  # 添加导出目录到包含路径
+    ${CCCORELIB_EXPORT_DIR}  # 保留此行
     ${PCL_INCLUDE_DIRS}
 )
 

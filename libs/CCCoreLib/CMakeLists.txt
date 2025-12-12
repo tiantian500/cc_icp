@@ -27,7 +27,7 @@ option( CCCORELIB_USE_QT_CONCURRENT
 )
 option( CCCORELIB_SHARED
 	"Compile CCCoreLib as a shared library"
-	ON
+	OFF
 )
 option( CCCORELIB_SCALAR_DOUBLE
 	"Define ScalarType as double (instead of float)"
@@ -35,6 +35,11 @@ option( CCCORELIB_SCALAR_DOUBLE
 )
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+# ========== 修复1：提前创建导出目录（解决文件生成失败） ==========
+set(CCCORELIB_EXPORT_DIR "${CMAKE_CURRENT_BINARY_DIR}/exports")
+file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
+message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
 
 # Add the library (shared or static)
 if ( CCCORELIB_SHARED )
@@ -57,6 +62,7 @@ endif()
 set_target_properties( CCCoreLib
 	PROPERTIES
 		DEBUG_POSTFIX d
+		LINKER_LANGUAGE CXX  # 修复2：强制指定链接语言（解决linker language错误）
 )
 
 add_library( CCCoreLib::CCCoreLib ALIAS CCCoreLib )
@@ -65,25 +71,27 @@ add_library( CCCoreLib::CCCoreLib ALIAS CCCoreLib )
 include( GenerateExportHeader )
 
 generate_export_header( CCCoreLib
-	EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/exports/CCCoreLibExport.h
+	EXPORT_FILE_NAME ${CCCORELIB_EXPORT_DIR}/CCCoreLibExport.h  # 使用提前创建的目录
 	EXPORT_MACRO_NAME CC_CORE_LIB_API
 )
 
-target_sources( CCCoreLib
-	PRIVATE
-		${CMAKE_CURRENT_BINARY_DIR}/exports/CCCoreLibExport.h
-)
+# ========== 修复3：移除头文件从target_sources（核心！） ==========
+# 注释/删除这行：头文件无需加入target_sources，仅需通过include_directories让编译器找到
+# target_sources( CCCoreLib
+# 	PRIVATE
+# 		${CCCORELIB_EXPORT_DIR}/CCCoreLibExport.h
+# )
 
 install(
 	FILES
-		${CMAKE_CURRENT_BINARY_DIR}/exports/CCCoreLibExport.h
+		${CCCORELIB_EXPORT_DIR}/CCCoreLibExport.h
 	DESTINATION
 		include/CCCoreLib
 )
 
 target_include_directories( CCCoreLib
 	PUBLIC
-		$<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/exports>
+		$<BUILD_INTERFACE:${CCCORELIB_EXPORT_DIR}>
 		$<INSTALL_INTERFACE:include/CCCoreLib>
 )
 
@@ -288,7 +296,7 @@ configure_package_config_file(${CMAKE_CURRENT_LIST_DIR}/cmake/${PROJECT_NAME}Con
 
 write_basic_package_version_file( CCCoreLibConfigVersion.cmake
 	VERSION
-		${PACKAGE_VERSION}
+		${PROJECT_VERSION}  # 修复4：替换错误的PACKAGE_VERSION为PROJECT_VERSION
 	COMPATIBILITY
 		AnyNewerVersion
 )
