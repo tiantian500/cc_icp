@@ -27,7 +27,7 @@ option( CCCORELIB_USE_QT_CONCURRENT
 )
 option( CCCORELIB_SHARED
 	"Compile CCCoreLib as a shared library"
-	OFF
+	ON
 )
 option( CCCORELIB_SCALAR_DOUBLE
 	"Define ScalarType as double (instead of float)"
