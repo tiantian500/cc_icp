@@ -44,7 +44,7 @@ include_directories(${PCL_INCLUDE_DIRS})
 link_directories(${PCL_LIBRARY_DIRS})
 add_definitions(${PCL_DEFINITIONS})
 
-# ========== 配置CCCoreLib（核心修复） ==========
+# ========== 配置CCCoreLib（核心修复：调整代码顺序） ==========
 set(CCCORELIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libs/CCCoreLib")
 
 # 路径校验
@@ -55,14 +55,12 @@ if(NOT EXISTS ${CCCORELIB_ROOT}/CMakeLists.txt)
     message(FATAL_ERROR "CCCoreLib CMakeLists.txt not found!")
 endif()
 
-# ========== 修复1：提前创建CCCoreLib导出目录（解决CCCoreLibExport.h缺失） ==========
+# ========== 步骤1：先创建导出目录 ==========
 set(CCCORELIB_EXPORT_DIR "${CMAKE_BINARY_DIR}/CCCoreLib_build/exports")
-file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})  # 强制创建导出目录
+file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
 message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
 
-# ========== 修复2：强制指定CCCoreLib的链接语言为C++（解决linker language错误） ==========
-set_target_properties(CCCoreLib PROPERTIES LINKER_LANGUAGE CXX)
-
+# ========== 步骤2：先通过add_subdirectory创建CCCoreLib目标 ==========
 # 修复CACHE语法（CMake 3.10.2兼容）
 set(CCCORELIB_USE_QT_CONCURRENT OFF CACHE BOOL "Disable QtConcurrent for aarch64" FORCE)
 set(CCCORELIB_SHARED OFF CACHE BOOL "Build CCCoreLib as static library" FORCE)
@@ -75,10 +73,22 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.11)
     set(CMAKE_EXPORT_NO_PACKAGE_REGISTRY ON CACHE BOOL "Disable package registry export" FORCE)
 endif()
 
-# 编译CCCoreLib（指定二进制目录）
+# 编译CCCoreLib（先创建目标）
 add_subdirectory(${CCCORELIB_ROOT} 
                  ${CMAKE_BINARY_DIR}/CCCoreLib_build 
                  EXCLUDE_FROM_ALL)
+
+# ========== 步骤3：目标创建后，再修改其属性（核心修复） ==========
+if(TARGET CCCoreLib)
+    # 强制指定链接语言为C++（解决linker language错误）
+    set_target_properties(CCCoreLib PROPERTIES
+        LINKER_LANGUAGE CXX
+        COMPILE_OPTIONS "${CCCORELIB_COMPILE_OPTIONS}"  # 传递ARM编译选项
+    )
+    message(STATUS "✅ CCCoreLib target found, set linker language to CXX")
+else()
+    message(FATAL_ERROR "❌ CCCoreLib target not created by add_subdirectory!")
+endif()
 
 # ========== 全局头文件路径 ==========
 include_directories(
@@ -95,6 +105,7 @@ set_target_properties(cc_icp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin
 )
 
+# 强制依赖CCCoreLib（确保编译顺序）
 add_dependencies(cc_icp CCCoreLib)
 
 # ========== 编译配置 ==========
@@ -129,7 +140,7 @@ message(STATUS "Executable: ${CMAKE_CURRENT_BINARY_DIR}/bin/cc_icp")
 message(STATUS "CMake Version: ${CMAKE_VERSION}")
 
 if(TARGET CCCoreLib)
-    message(STATUS "✅ CCCoreLib target is available")
+    message(STATUS "✅ CCCoreLib target is available (final check)")
 else()
     message(FATAL_ERROR "❌ CCCoreLib target not found!")
 endif()
