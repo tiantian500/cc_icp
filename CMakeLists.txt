@@ -1,13 +1,9 @@
-cmake_minimum_required(VERSION 3.10)
+cmake_minimum_required(VERSION 3.13)  # 强制要求3.13+（CMP0079最低支持版本）
 project(cc_icp)
 
-# ========== 核心适配：ARM架构下兼容低版本CMake（移除CMP0079或降级处理） ==========
-if(CMAKE_VERSION VERSION_GREATER_EQUAL 3.13)
-    cmake_policy(SET CMP0079 NEW)  # 高版本CMake保留
-    message(STATUS "✅ CMake 3.13+, enable CMP0079 policy")
-else()
-    message(STATUS "⚠️ CMake <3.13, skip CMP0079 (ARM compatible)")
-endif()
+# ========== 核心：强制开启 CMP0079 策略（跨目录修改目标必需） ==========
+cmake_policy(SET CMP0079 NEW)
+message(STATUS "✅ CMP0079 policy enabled (required for cross-target modification)")
 
 # ========== 全局基础配置 ==========
 set(CMAKE_CXX_STANDARD 14)
@@ -16,26 +12,28 @@ set(CMAKE_BUILD_TYPE Release)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake/")
 
-# ========== 核心修复：ARM专属编译选项（适配ARMv7/ARMv8/AArch64） ==========
+# ========== 核心：ARM架构专属编译优化（强制适配） ==========
 set(CCCORELIB_COMPILE_OPTIONS "")
 set(ARM_EXTRA_LIBS "")
 
-# ARM架构检测 & 编译优化（核心适配）
-if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64|armv7|armv8|armhf|aarch64-linux-gnu")
+# 精准检测ARM架构（覆盖ARMv7/ARMv8/AArch64/armhf）
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64|armv7|armv8|armhf|aarch64-linux-gnu|arm-linux-gnueabihf")
     message(STATUS "===== Detected ARM Architecture: ${CMAKE_SYSTEM_PROCESSOR} =====")
-    # ARM核心编译选项（硬浮点+NEON加速+架构优化）
+    # ARM核心编译选项（硬浮点+NEON+架构优化，跨目录修改时传递给CCCoreLib）
     list(APPEND CCCORELIB_COMPILE_OPTIONS
         -march=native
         -mtune=native
-        -mfloat-abi=hard          # ARM硬浮点ABI（必须）
-        -mfpu=neon                # NEON指令集加速
+        -mfloat-abi=hard          # ARM硬浮点ABI（必须，否则浮点性能极差）
+        -mfpu=neon-vfpv4          # 兼容ARMv7/ARMv8的NEON指令集
         -ffast-math               # 浮点运算优化
         -funroll-loops            # 循环展开优化
         -fno-math-errno           # 禁用数学库错误处理（提速）
-        -Wno-psabi                # 屏蔽ARM ABI警告
+        -Wno-psabi                # 屏蔽ARM ABI兼容性警告
+        -Wno-maybe-uninitialized  # ARM编译器常见警告屏蔽
+        -Wno-unused-but-set-variable
     )
     list(FILTER CCCORELIB_COMPILE_OPTIONS EXCLUDE REGEX "^$")
-    set(ARM_EXTRA_LIBS m)  # ARM必须显式链接数学库
+    set(ARM_EXTRA_LIBS m dl rt)  # ARM必须链接的系统库（数学/动态链接/实时库）
 else()
     message(STATUS "===== Detected x86_64 Architecture =====")
 endif()
@@ -48,11 +46,12 @@ else()
 endif()
 
 # ========== 2. 查找系统依赖（ARM适配版） ==========
-# OpenMP（ARM可选，部分ARM编译器不支持）
+# OpenMP（ARM可选，兼容跨目录传递）
 find_package(OpenMP)
 if(OpenMP_FOUND)
     list(APPEND CCCORELIB_COMPILE_OPTIONS ${OpenMP_CXX_FLAGS})
     set(OPENMP_LIBS OpenMP::OpenMP_CXX)
+    message(STATUS "✅ OpenMP enabled for ARM")
 else()
     set(OPENMP_LIBS "")
     message(WARNING "⚠️ OpenMP not found on ARM, disable OpenMP optimization")
@@ -63,8 +62,9 @@ find_package(PCL REQUIRED COMPONENTS io common visualization)
 include_directories(${PCL_INCLUDE_DIRS})
 link_directories(${PCL_LIBRARY_DIRS})
 add_definitions(${PCL_DEFINITIONS})
+message(STATUS "✅ PCL found for ARM: ${PCL_VERSION}")
 
-# ========== 3. 配置 CCCoreLib 路径（关键：cc_icp/libs/CCCoreLib） ==========
+# ========== 3. 配置 CCCoreLib 路径（跨目录修改基础） ==========
 set(CCCORELIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libs/CCCoreLib")
 
 if(NOT EXISTS ${CCCORELIB_ROOT})
@@ -74,67 +74,67 @@ if(NOT EXISTS ${CCCORELIB_ROOT}/CMakeLists.txt)
     message(FATAL_ERROR "CCCoreLib CMakeLists.txt not found! Path: ${CCCORELIB_ROOT}/CMakeLists.txt")
 endif()
 
-# ========== 4. 编译 CCCoreLib（ARM适配：禁用所有可选依赖） ==========
-# 强制关闭 CCCoreLib 的 Qt/TBB/CGAL 依赖（ARM编译减负）
+# ========== 4. 编译 CCCoreLib（跨目录修改前置配置） ==========
+# 强制关闭CCCoreLib可选依赖（ARM编译减负，避免跨目录冲突）
 set(CCCORELIB_USE_QT_CONCURRENT OFF CACHE BOOL "Force disable QtConcurrent (ARM)" FORCE)
 set(CCCORELIB_SHARED OFF CACHE BOOL "Force static library (ARM)" FORCE)
 set(CCCORELIB_SCALAR_DOUBLE OFF CACHE BOOL "Force float scalar type (ARM)" FORCE)
 set(CCCORELIB_USE_CGAL OFF CACHE BOOL "Force disable CGAL (ARM)" FORCE)
 set(CCCORELIB_USE_TBB OFF CACHE BOOL "Force disable TBB (ARM)" FORCE)
 
-# 关键：禁用 CCCoreLib 的 install/export（避免ARM编译冲突）
+# 禁用CCCoreLib的install/export（避免跨目录导出集冲突）
 set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_BINARY_DIR}/dummy_install" CACHE PATH "" FORCE)
 set(CMAKE_EXPORT_NO_PACKAGE_REGISTRY ON CACHE BOOL "" FORCE)
 
-# 编译 CCCoreLib（保留 EXCLUDE_FROM_ALL，避免默认编译）
+# 编译CCCoreLib（EXCLUDE_FROM_ALL，仅按需编译）
 add_subdirectory(${CCCORELIB_ROOT} EXCLUDE_FROM_ALL)
 
-# ========== 5. 修正 CCCoreLib 编译选项/链接库（ARM适配） ==========
+# ========== 5. 跨目录修改CCCoreLib（核心：CMP0079生效点） ==========
 if(TARGET CCCoreLib)
-    # 直接修改 CCCoreLib 编译选项（兼容跨目录修改）
+    message(STATUS "✅ CCCoreLib target found, apply cross-target modification (ARM)")
+    
+    # 跨目录修改CCCoreLib编译选项（ARM专属）
     target_compile_options(CCCoreLib PRIVATE
         ${CCCORELIB_COMPILE_OPTIONS}
         -Wall
         -Wextra
         -Wno-unused-parameter
         -Wno-sign-compare
-        -Wno-maybe-uninitialized  # ARM编译器常见警告屏蔽
         $<$<CONFIG:RELEASE>:-O3>
         $<$<CONFIG:DEBUG>:-g -O0>
     )
 
-    # 直接链接系统库（ARM必须链接数学库+线程库）
+    # 跨目录链接ARM系统库（核心：CMP0079允许此操作）
     target_link_libraries(CCCoreLib PRIVATE
         pthread
         ${OPENMP_LIBS}
-        $<$<BOOL:${ARM_EXTRA_LIBS}>:${ARM_EXTRA_LIBS}>
-        dl  # ARM额外系统库
+        ${ARM_EXTRA_LIBS}  # ARM数学库/动态库/实时库
     )
 else()
-    message(FATAL_ERROR "❌ CCCoreLib target not found!")
+    message(FATAL_ERROR "❌ CCCoreLib target not found! CMP0079 is useless")
 endif()
 
-# ========== 6. 全局头文件路径 ==========
+# ========== 6. 全局头文件路径（ARM兜底） ==========
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CCCORELIB_ROOT}/include        # CCCoreLib 头文件
-    ${CCCORELIB_ROOT}/include/CCCoreLib  # ARM兜底：直接指向核心头文件
+    ${CCCORELIB_ROOT}/include
+    ${CCCORELIB_ROOT}/include/CCCoreLib  # ARM直接指向核心头文件
     ${PCL_INCLUDE_DIRS}
 )
 
-# ========== 7. 编译 ICP 可执行文件（ARM命名适配） ==========
+# ========== 7. 编译ICP可执行文件（ARM命名+路径优化） ==========
 add_executable(cc_icp_exec src/icp_cc.cpp)
 set_target_properties(cc_icp_exec PROPERTIES
     OUTPUT_NAME "cc_icp"
     RUNTIME_OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/bin
-    # ARM链接优化：解决动态库路径问题
+    # ARM链接优化：解决跨目录库路径问题
     LINK_FLAGS "-Wl,-rpath-link,${PCL_LIBRARY_DIRS} -Wl,--no-as-needed"
 )
 
-# ========== 关键：显式建立依赖，强制编译 CCCoreLib ==========
+# ========== 8. 强制依赖CCCoreLib（确保跨目录编译顺序） ==========
 add_dependencies(cc_icp_exec CCCoreLib)
 
-# ========== 8. 可执行文件配置（ARM专属） ==========
+# ========== 9. 可执行文件配置（ARM专属） ==========
 target_compile_definitions(cc_icp_exec PRIVATE
     CC_CORE_LIB_USES_FLOAT
     PCL_NO_PRECOMPILE          # ARM PCL编译优化
@@ -145,35 +145,28 @@ target_compile_options(cc_icp_exec PRIVATE
     ${CCCORELIB_COMPILE_OPTIONS}
     -Wall
     -Wno-unused-variable
-    -Wno-unused-function
-    -Wno-register              # ARM GCC旧版本警告屏蔽
 )
 
-# ========== 9. 链接依赖（ARM核心适配） ==========
+# ========== 10. 链接依赖（跨目录链接CCCoreLib） ==========
 target_link_libraries(cc_icp_exec PRIVATE
-    CCCoreLib                  # 直接链接静态库（ARM推荐）
+    CCCoreLib                  # 跨目录链接（CMP0079允许）
     ${PCL_LIBRARIES}
     pthread
     z
     ${ARM_EXTRA_LIBS}
     ${OPENMP_LIBS}
-    dl                         # ARM动态链接库
-    rt                         # ARM实时库
 )
 
-# ========== 10. 调试信息（ARM增强版） ==========
-message(STATUS "===== ARM Build Configuration Summary =====")
+# ========== 11. 调试信息（ARM增强版） ==========
+message(STATUS "===== ARM + CMP0079 Build Configuration Summary =====")
 message(STATUS "CCCoreLib Root: ${CCCORELIB_ROOT}")
 message(STATUS "CCCoreLib Compile Options: ${CCCORELIB_COMPILE_OPTIONS}")
 message(STATUS "PCL Libraries: ${PCL_LIBRARIES}")
 message(STATUS "Executable Output: ${CMAKE_CURRENT_BINARY_DIR}/bin/cc_icp")
 message(STATUS "Target Architecture: ${CMAKE_SYSTEM_PROCESSOR}")
+message(STATUS "CMake Version: ${CMAKE_VERSION} (CMP0079 supported: YES)")
 message(STATUS "ARM Extra Libs: ${ARM_EXTRA_LIBS}")
-message(STATUS "CMake Version: ${CMAKE_VERSION}")
 
-# 验证 CCCoreLib 目标是否存在
-if(TARGET CCCoreLib)
-    message(STATUS "✅ CCCoreLib target is available (ARM compatible)")
-else()
-    message(FATAL_ERROR "❌ CCCoreLib target not found!")
-endif()
+# 最终验证：CMP0079是否真正生效
+get_target_property(CCCoreLib_COMPILE_OPTIONS CCCoreLib COMPILE_OPTIONS)
+message(STATUS "✅ CCCoreLib cross-target compile options applied: ${CCCoreLib_COMPILE_OPTIONS}")
