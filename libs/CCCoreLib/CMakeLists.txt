@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright © Andy Maloney <asmaloney@gmail.com>
 
-cmake_minimum_required( VERSION 3.15 )
+cmake_minimum_required( VERSION 3.10 )
 
 project( CCCoreLib
 	DESCRIPTION
