@@ -15,7 +15,7 @@ project( CCCoreLib
 # ========== 修复1：关闭Qt依赖（避免编译失败） + 改为静态库（简化导出逻辑） ==========
 option( CCCORELIB_USE_CGAL OFF )
 option( CCCORELIB_USE_TBB OFF )
-option( CCCORELIB_USE_QT_CONCURRENT OFF )  # 关键：关闭Qt，aarch64大概率无Qt5
+option( CCCORELIB_USE_QT_CONCURRENT ON )  # 关键：关闭Qt，aarch64大概率无Qt5
 option( CCCORELIB_SHARED OFF )  # 关键：改为静态库，无需导出头文件编译
 option( CCCORELIB_SCALAR_DOUBLE OFF )
 
