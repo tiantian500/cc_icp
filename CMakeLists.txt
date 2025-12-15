@@ -69,7 +69,18 @@ file(MAKE_DIRECTORY ${CCCORELIB_EXPORT_DIR})
 message(STATUS "✅ CCCoreLib export dir created: ${CCCORELIB_EXPORT_DIR}")
 
 # ========== 恢复：指定CCCoreLib二进制目录 ==========
+add_subdirectory(${CCCORELIB_ROOT} 
+                 ${CMAKE_BINARY_DIR}/CCCoreLib_build  # 恢复二进制目录
+                 EXCLUDE_FROM_ALL)
 
+# ========== 保留：导出目录加入包含路径 ==========
+include_directories(
+    ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${CCCORELIB_ROOT}/include
+    ${CCCORELIB_ROOT}/include/CCCoreLib
+    ${CCCORELIB_EXPORT_DIR}  # 保留此行
+    ${PCL_INCLUDE_DIRS}
+)
 
 # ========== 步骤2：先通过add_subdirectory创建CCCoreLib目标 ==========
 # 修复CACHE语法（CMake 3.10.2兼容）
@@ -90,18 +101,16 @@ endif()
 #                  EXCLUDE_FROM_ALL)
 
 # # ========== 步骤3：目标创建后，再修改其属性（核心修复） ==========
-# 找到修改 CCCoreLib 属性的代码块，添加 INCLUDE_DIRECTORIES：
-if(TARGET CCCoreLib)
-    # 强制指定链接语言为C++ + 补充包含路径
-    set_target_properties(CCCoreLib PROPERTIES
-        LINKER_LANGUAGE CXX
-        COMPILE_OPTIONS "${CCCORELIB_COMPILE_OPTIONS}"
-        INCLUDE_DIRECTORIES "${CCCORELIB_EXPORT_DIR};${CCCORELIB_ROOT}/include;${CCCORELIB_ROOT}/include/CCCoreLib"  # 关键：添加导出目录到包含路径
-    )
-    message(STATUS "✅ CCCoreLib target found, set linker language to CXX and include dirs")
-else()
-    message(FATAL_ERROR "❌ CCCoreLib target not created by add_subdirectory!")
-endif()
+# if(TARGET CCCoreLib)
+#     # 强制指定链接语言为C++（解决linker language错误）
+#     set_target_properties(CCCoreLib PROPERTIES
+#         LINKER_LANGUAGE CXX
+#         COMPILE_OPTIONS "${CCCORELIB_COMPILE_OPTIONS}"  # 传递ARM编译选项
+#     )
+#     message(STATUS "✅ CCCoreLib target found, set linker language to CXX")
+# else()
+#     message(FATAL_ERROR "❌ CCCoreLib target not created by add_subdirectory!")
+# endif()
 
 # # ========== 全局头文件路径 ==========
 # include_directories(
@@ -111,19 +120,6 @@ endif()
 #     ${CCCORELIB_EXPORT_DIR}  # 添加导出目录到包含路径
 #     ${PCL_INCLUDE_DIRS}
 # )
-
-add_subdirectory(${CCCORELIB_ROOT} 
-                 ${CMAKE_BINARY_DIR}/CCCoreLib_build  # 恢复二进制目录
-                 EXCLUDE_FROM_ALL)
-
-# ========== 保留：导出目录加入包含路径 ==========
-include_directories(
-    ${CMAKE_CURRENT_SOURCE_DIR}/src
-    ${CCCORELIB_ROOT}/include
-    ${CCCORELIB_ROOT}/include/CCCoreLib
-    ${CCCORELIB_EXPORT_DIR}  # 保留此行
-    ${PCL_INCLUDE_DIRS}
-)
 
 # ========== 编译ICP可执行文件 ==========
 add_executable(cc_icp src/icp_cc.cpp)
