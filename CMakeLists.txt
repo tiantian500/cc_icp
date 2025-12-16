@@ -56,13 +56,28 @@ else()
     message(FATAL_ERROR "PCL library not found - required for point cloud processing")
 endif()
 
-# ========== 修复：生成 CCCoreLibExport.h ==========
+# ========== 修复：生成 CCCoreLibExport.h（兼容 CMake 3.10） ==========
 include(GenerateExportHeader)
-add_library(CCCoreLib_ExportHelper INTERFACE)
+# 手动创建输出目录
+file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
+# 创建普通静态库目标（兼容 CMake 3.10）
+add_library(CCCoreLib_ExportHelper STATIC EXCLUDE_FROM_ALL "")
+# 生成导出头文件
 generate_export_header(CCCoreLib_ExportHelper
-    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h
+    EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h"
     EXPORT_MACRO_NAME CC_CORE_LIB_API
+    STATIC_DEFINE CC_CORE_LIB_STATIC_DEFINE
+    NO_EXPORT_MACRO_NAME CC_CORE_LIB_NO_EXPORT
+    DEPRECATED_MACRO_NAME CC_CORE_LIB_DEPRECATED
 )
+# 强制生成文件的自定义目标
+add_custom_target(GenerateCCCoreLibExportHeader
+    COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h
+    DEPENDS CCCoreLib_ExportHelper
+)
+# 主程序依赖头文件生成
+add_dependencies(cc_icp GenerateCCCoreLibExportHeader)
+# 添加头文件路径
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
 
 # ========== 收集所有源码 ==========
