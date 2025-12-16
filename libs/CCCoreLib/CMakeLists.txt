@@ -27,7 +27,11 @@ option( CCCORELIB_USE_QT_CONCURRENT
 )
 option( CCCORELIB_SHARED
 	"Compile CCCoreLib as a shared library"
-	ON
+	OFF
+)
+option( CCCORELIB_SCALAR_DOUBLE
+	"Define ScalarType as double (instead of float)"
+	OFF
 )
 
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -102,7 +106,7 @@ add_subdirectory( src )
 # Compiler & definitions
 target_compile_features( CCCoreLib
 	PRIVATE
-		cxx_std_11
+		cxx_std_14
 )
 
 set_target_properties( CCCoreLib
@@ -115,15 +119,24 @@ target_compile_definitions( CCCoreLib
 		"$<$<CONFIG:DEBUG>:CC_DEBUG>"
 )
 
+if ( CCCORELIB_SCALAR_DOUBLE )
+	target_compile_definitions( CCCoreLib
+		PUBLIC
+			CC_CORE_LIB_USES_DOUBLE
+	)
+else()
+	target_compile_definitions( CCCoreLib
+		PUBLIC
+			CC_CORE_LIB_USES_FLOAT
+	)
+endif()
+
 # Nanoflann
-set( NANOFLANN_BUILD_BENCHMARKS OFF CACHE BOOL "" FORCE )
-set( NANOFLANN_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE )
-set( NANOFLANN_BUILD_TESTS OFF CACHE BOOL "" FORCE )
+option(NANOFLANN_BUILD_BENCHMARKS "" OFF)
+option(NANOFLANN_BUILD_EXAMPLES "" OFF)
+option(NANOFLANN_BUILD_TESTS "" OFF)
 add_subdirectory( extern/nanoflann EXCLUDE_FROM_ALL )
-target_link_libraries( CCCoreLib
-	PUBLIC
-		nanoflann::nanoflann
-)
+target_link_libraries( CCCoreLib PUBLIC nanoflann::nanoflann )
 
 # Windows-specific flags
 if ( WIN32 )
@@ -158,15 +171,20 @@ endif()
 # TBB (optional)
 # Must come before CGAL so it can use TBB properly
 if ( CCCORELIB_USE_TBB )
-	find_package( TBB COMPONENTS tbb 2022.0.0 CONFIG )
+	find_package( TBB COMPONENTS tbb CONFIG )
 
-	set( CCCORELIB_USE_QT_CONCURRENT OFF )
 	if ( TBB_FOUND )
-		target_link_libraries( CCCoreLib
-			PUBLIC
+		if ( ${TBB_VERSION} VERSION_GREATER 2021.0.0 )
+			target_link_libraries( CCCoreLib
+				PUBLIC
 				TBB::tbb
-		)
-
+			)
+		else()
+			target_link_libraries( CCCoreLib
+				PUBLIC
+				${TBB_IMPORTED_TARGETS}
+			)
+		endif()
 		target_compile_definitions( CCCoreLib
 			PUBLIC
 				CC_CORE_LIB_USES_TBB
@@ -177,17 +195,24 @@ endif()
 
 # CGAL (optional)
 if ( CCCORELIB_USE_CGAL )
-	find_package( CGAL 5.1 REQUIRED )
+	find_package( CGAL REQUIRED )
 
 	if( WIN32 )
 		# Need to force the visibility of these variables so that we can use them later
-		set (GMP_LIBRARIES ${GMP_LIBRARIES} PARENT_SCOPE)
-		set (MPFR_LIBRARIES ${MPFR_LIBRARIES} PARENT_SCOPE)
+		set (GMP_LIBRARIES ${GMP_LIBRARIES} PARENT_SCOPE) 
+		set (MPFR_LIBRARIES ${MPFR_LIBRARIES} PARENT_SCOPE) 
 	endif()
 
 	if ( CCCORELIB_USE_TBB )
 		if ( TBB_FOUND )
-			CGAL_target_use_TBB( CCCoreLib )
+			# Once Linux libcgal-dev >= 5.0, target_compile_definitions replaced by:
+			#  CGAL_target_use_TBB( CCCoreLib )
+
+			target_compile_definitions( CCCoreLib
+				PRIVATE
+					CGAL_LINKED_WITH_TBB
+					NOMINMAX
+			)
 		else()
 			message( WARNING "CGAL cannot compile with TBB (TBB not found)" )
 		endif()
@@ -212,15 +237,15 @@ if ( CCCORELIB_USE_QT_CONCURRENT )
 		REQUIRED
 	)
 
-	set_target_properties( CCCoreLib PROPERTIES
-		AUTOMOC OFF
-		AUTORCC OFF
-		AUTOUIC OFF
-	)
+    set_target_properties( CCCoreLib PROPERTIES
+        AUTOMOC OFF
+        AUTORCC OFF
+        AUTOUIC OFF
+    )
 
 	target_link_libraries( CCCoreLib
 		PUBLIC
-			Qt5::Concurrent
+            Qt5::Concurrent
 	)
 
 	target_compile_definitions( CCCoreLib
@@ -256,9 +281,9 @@ install(
 include( CMakePackageConfigHelpers )
 
 configure_package_config_file(${CMAKE_CURRENT_LIST_DIR}/cmake/${PROJECT_NAME}Config.cmake.in
-		${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
-		INSTALL_DESTINATION lib/cmake/${PROJECT_NAME}
-		NO_CHECK_REQUIRED_COMPONENTS_MACRO
+  ${CMAKE_CURRENT_BINARY_DIR}/${PROJECT_NAME}Config.cmake
+  INSTALL_DESTINATION lib/cmake/${PROJECT_NAME}
+  NO_CHECK_REQUIRED_COMPONENTS_MACRO
 )
 
 write_basic_package_version_file( CCCoreLibConfigVersion.cmake
