@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.10)
 project(cc_icp VERSION 1.0 LANGUAGES CXX)
 
-# 策略配置：允许跨目录目标修改
+# 策略配置：允许跨目录目标修改（CMake 3.13+ 完全支持，3.10 部分支持）
 cmake_policy(SET CMP0079 NEW)
 
 # 全局编译配置
@@ -76,12 +76,30 @@ if(NOT EXISTS ${CCCORELIB_ROOT}/CMakeLists.txt)
     message(FATAL_ERROR "CCCoreLib CMakeLists.txt missing at: ${CCCORELIB_ROOT}")
 endif()
 
-# 配置CCCoreLib编译选项（强制静态库避免链接问题）
+# 配置CCCoreLib编译选项（通过缓存变量传递给子目录）
 set(CCCORELIB_USE_QT_CONCURRENT ON CACHE BOOL "Use QtConcurrent for parallelism" FORCE)
 set(CCCORELIB_SHARED OFF CACHE BOOL "Build as static library" FORCE)
 set(CCCORELIB_SCALAR_DOUBLE OFF CACHE BOOL "Use float for ScalarType" FORCE)
 set(CCCORELIB_USE_CGAL OFF CACHE BOOL "Disable CGAL dependency" FORCE)
 set(CCCORELIB_USE_TBB OFF CACHE BOOL "Disable TBB dependency" FORCE)
+
+# 关键：通过缓存变量传递额外编译选项和链接库给CCCoreLib
+set(CCCORELIB_EXTRA_COMPILE_OPTIONS
+    ${CCCORELIB_COMPILE_OPTIONS}
+    -Wall
+    -Wextra
+    -Wno-unused-parameter
+    -Wno-sign-compare
+    $<$<CONFIG:RELEASE>:-O3>
+    $<$<CONFIG:DEBUG>:-g -O0>
+    CACHE INTERNAL "Extra compile options for CCCoreLib"
+)
+set(CCCORELIB_EXTRA_LIBS
+    pthread
+    ${OPENMP_LIBS}
+    $<$<BOOL:${ARM_EXTRA_LIBS}>:${ARM_EXTRA_LIBS}>
+    CACHE INTERNAL "Extra libraries for CCCoreLib"
+)
 
 # 禁用CCCoreLib的安装和导出（避免冲突）
 set(_OLD_INSTALL_PREFIX ${CMAKE_INSTALL_PREFIX})
@@ -94,29 +112,11 @@ add_subdirectory(${CCCORELIB_ROOT} ${CMAKE_CURRENT_BINARY_DIR}/libs/CCCoreLib EX
 # 恢复安装前缀
 set(CMAKE_INSTALL_PREFIX ${_OLD_INSTALL_PREFIX} CACHE PATH "" FORCE)
 
-# 配置CCCoreLib编译参数
-target_compile_options(CCCoreLib PRIVATE
-    ${CCCORELIB_COMPILE_OPTIONS}
-    -Wall
-    -Wextra
-    -Wno-unused-parameter
-    -Wno-sign-compare
-    $<$<CONFIG:RELEASE>:-O3>
-    $<$<CONFIG:DEBUG>:-g -O0>
-)
-
-# 链接CCCoreLib依赖库
-target_link_libraries(CCCoreLib PRIVATE
-    pthread
-    ${OPENMP_LIBS}
-    $<$<BOOL:${ARM_EXTRA_LIBS}>:${ARM_EXTRA_LIBS}>
-)
-
 # 全局头文件路径
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CCCORELIB_ROOT}/include
-    ${CCCORELIB_ROOT}/extern  # 可能需要的外部依赖头文件
+    ${CCCORELIB_ROOT}/extern  # 外部依赖头文件（如nanoflann）
     ${PCL_INCLUDE_DIRS}
 )
 

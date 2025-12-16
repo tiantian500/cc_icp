@@ -310,3 +310,12 @@ export(
 	FILE
 		CCCoreLibTargets.cmake
 )
+
+# 引入外部传递的依赖（必须放在所有 target_link_libraries 之后）
+if(DEFINED CCCORELIB_EXTRA_COMPILE_OPTIONS)
+    target_compile_options(CCCoreLib PRIVATE ${CCCORELIB_EXTRA_COMPILE_OPTIONS})
+endif()
+
+if(DEFINED CCCORELIB_EXTRA_LIBS)
+    target_link_libraries(CCCoreLib PRIVATE ${CCCORELIB_EXTRA_LIBS})
+endif()
