@@ -206,7 +206,7 @@ endif()
 
 # QT (optional)
 if ( CCCORELIB_USE_QT_CONCURRENT )
-	find_package( Qt6
+	find_package( Qt5
 		COMPONENTS
 			Concurrent
 		REQUIRED
@@ -220,7 +220,7 @@ if ( CCCORELIB_USE_QT_CONCURRENT )
 
 	target_link_libraries( CCCoreLib
 		PUBLIC
-			Qt6::Concurrent
+			Qt5::Concurrent
 	)
 
 	target_compile_definitions( CCCoreLib
