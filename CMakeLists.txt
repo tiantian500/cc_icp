@@ -12,7 +12,7 @@ if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
 endif()
 
-# 架构相关编译选项（aarch64 适配）
+# 架构相关编译选项（aarch64 适配：移除 -mfloat-abi=hard）
 set(COMPILE_OPTIONS "")
 set(ARM_EXTRA_LIBS "")
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64|armv7|armv8|armhf")
@@ -22,13 +22,12 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64|armv7|armv8|armhf")
         -mtune=native
     )
     # 仅 32位 ARM 启用 -mfloat-abi=hard 和 -mfpu=neon
-    if(CMAKE_SYSTEM_PROCESSOR MATCHES "armv7|armhf|arm$")  # 匹配 32位 ARM
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "armv7|armhf|arm$")
         list(APPEND COMPILE_OPTIONS
             -mfloat-abi=hard
             -mfpu=neon
         )
     endif()
-    # aarch64 无需 -mfloat-abi 和 -mfpu（默认支持 NEON）
     set(ARM_EXTRA_LIBS m)  # 数学库
 else()
     message(STATUS "Detected x86_64 Architecture")
@@ -57,7 +56,16 @@ else()
     message(FATAL_ERROR "PCL library not found - required for point cloud processing")
 endif()
 
-# ========== 核心：收集所有源码（主程序 + CCCoreLib） ==========
+# ========== 修复：生成 CCCoreLibExport.h ==========
+include(GenerateExportHeader)
+add_library(CCCoreLib_ExportHelper INTERFACE)
+generate_export_header(CCCoreLib_ExportHelper
+    EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h
+    EXPORT_MACRO_NAME CC_CORE_LIB_API
+)
+include_directories(${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
+
+# ========== 收集所有源码 ==========
 set(CCCORELIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libs/CCCoreLib")
 if(NOT EXISTS ${CCCORELIB_ROOT})
     message(FATAL_ERROR "CCCoreLib source not found at: ${CCCORELIB_ROOT}")
@@ -66,7 +74,7 @@ endif()
 # 1. 收集 CCCoreLib 所有源码
 file(GLOB_RECURSE CCCORELIB_SOURCES
     ${CCCORELIB_ROOT}/src/*.cpp
-    ${CCCORELIB_ROOT}/extern/nanoflann/*.hpp  # 依赖的头文件
+    ${CCCORELIB_ROOT}/extern/nanoflann/*.hpp
 )
 if(NOT CCCORELIB_SOURCES)
     message(FATAL_ERROR "No CCCoreLib source files found! Check: ${CCCORELIB_ROOT}/src")
@@ -75,7 +83,7 @@ endif()
 # 2. 收集主程序源码
 set(MAIN_SOURCES
     src/icp_cc.cpp
-    # 补充其他主程序源码（如 src/xxx.cpp）
+    # 补充其他主程序源码
 )
 
 # 3. 合并所有源码
@@ -84,21 +92,19 @@ set(ALL_SOURCES
     ${CCCORELIB_SOURCES}
 )
 
-# ========== 编译可执行文件（包含所有源码） ==========
+# ========== 编译可执行文件 ==========
 add_executable(cc_icp ${ALL_SOURCES})
 
-# 头文件路径（统一包含）
+# 头文件路径
 target_include_directories(cc_icp PRIVATE
-    # 主程序头文件
     ${CMAKE_CURRENT_SOURCE_DIR}/src
-    # CCCoreLib 头文件
     ${CCCORELIB_ROOT}/include
     ${CCCORELIB_ROOT}/extern
-    # PCL 头文件
     ${PCL_INCLUDE_DIRS}
+    ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports  # 生成的导出头文件路径
 )
 
-# 编译选项（作用于所有源码）
+# 编译选项
 target_compile_options(cc_icp PRIVATE
     ${COMPILE_OPTIONS}
     -Wall
@@ -110,14 +116,15 @@ target_compile_options(cc_icp PRIVATE
     $<$<CONFIG:DEBUG>:-g -O0>
 )
 
-# 编译宏定义（兼容 CCCoreLib 源码）
+# 编译宏定义（核心修复）
 target_compile_definitions(cc_icp PRIVATE
-    CC_CORE_LIB_USES_FLOAT  # CCCoreLib 使用 float 类型
-    PCL_NO_PRECOMPILE       # PCL 预编译禁用
-    CC_CORE_LIB_STATIC_DEFINE  # 标记静态编译（兼容 CCCoreLib 源码）
+    CC_CORE_LIB_USES_FLOAT
+    PCL_NO_PRECOMPILE
+    CC_CORE_LIB_STATIC_DEFINE  # 静态编译标记
+    CC_CORE_LIB_API=           # 导出宏置空
 )
 
-# 链接依赖（所有依赖直接链接到主程序）
+# 链接依赖
 target_link_libraries(cc_icp PRIVATE
     ${PCL_LIBRARIES}
     pthread
@@ -126,7 +133,7 @@ target_link_libraries(cc_icp PRIVATE
     ${OPENMP_LIBS}
 )
 
-# 可执行文件输出配置
+# 可执行文件配置
 set_target_properties(cc_icp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
     DEBUG_POSTFIX "_d"
@@ -137,12 +144,11 @@ install(TARGETS cc_icp
     RUNTIME DESTINATION bin
 )
 
-# 构建信息汇总
+# 构建信息
 message(STATUS "\n===== Build Configuration Summary =====")
 message(STATUS "Project: ${PROJECT_NAME} v${PROJECT_VERSION}")
 message(STATUS "Build Type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "Architecture: ${CMAKE_SYSTEM_PROCESSOR}")
-message(STATUS "Total Source Files: ${CMAKE_CURRENT_LIST_DIR}")
 message(STATUS "Compile Options: ${COMPILE_OPTIONS}")
-message(STATUS "Output Executable: ${CMAKE_CURRENT_BINARY_DIR}/bin/$<IF:$<CONFIG:DEBUG>,cc_icp_d,cc_icp>")
+message(STATUS "Output Executable: ${CMAKE_CURRENT_BINARY_DIR}/bin/cc_icp")
 message(STATUS "=======================================\n")
