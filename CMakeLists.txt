@@ -20,12 +20,15 @@ if(CMAKE_SYSTEM_PROCESSOR MATCHES "arm|aarch64|armv7|armv8|armhf")
     list(APPEND COMPILE_OPTIONS
         -march=native
         -mtune=native
-        -mfloat-abi=hard
     )
-    # aarch64 禁用 -mfpu=neon
-    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
-        list(APPEND COMPILE_OPTIONS -mfpu=neon)
+    # 仅 32位 ARM 启用 -mfloat-abi=hard 和 -mfpu=neon
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "armv7|armhf|arm$")  # 匹配 32位 ARM
+        list(APPEND COMPILE_OPTIONS
+            -mfloat-abi=hard
+            -mfpu=neon
+        )
     endif()
+    # aarch64 无需 -mfloat-abi 和 -mfpu（默认支持 NEON）
     set(ARM_EXTRA_LIBS m)  # 数学库
 else()
     message(STATUS "Detected x86_64 Architecture")
