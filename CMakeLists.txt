@@ -56,24 +56,44 @@ else()
     message(FATAL_ERROR "PCL library not found - required for point cloud processing")
 endif()
 
-# ========== 终极修复：手动创建 CCCoreLibExport.h ==========
-# 1. 创建输出目录
+## Qt5（核心：显式查找 Core + Concurrent 模块，适配 CMake 3.10）
+# 手动指定 Qt5 模块路径（aarch64 环境默认路径）
+set(Qt5_DIR "/usr/lib/aarch64-linux-gnu/cmake/Qt5" CACHE PATH "Qt5 CMake config path")
+set(Qt5Core_DIR "/usr/lib/aarch64-linux-gnu/cmake/Qt5Core" CACHE PATH "Qt5Core CMake config path")
+set(Qt5Concurrent_DIR "/usr/lib/aarch64-linux-gnu/cmake/Qt5Concurrent" CACHE PATH "Qt5Concurrent CMake config path")
+
+# 查找 Qt5 Core 和 Concurrent 模块
+find_package(Qt5 REQUIRED COMPONENTS Core Concurrent)
+if(Qt5_FOUND)
+    # 添加 Qt 头文件路径
+    include_directories(
+        ${Qt5Core_INCLUDE_DIRS}
+        ${Qt5Concurrent_INCLUDE_DIRS}
+        /usr/include/aarch64-linux-gnu/qt5  # 兜底：Qt5 全局头文件路径
+        /usr/include/aarch64-linux-gnu/qt5/QtCore
+        /usr/include/aarch64-linux-gnu/qt5/QtConcurrent
+    )
+    # 添加 Qt 编译定义
+    add_definitions(${Qt5Core_DEFINITIONS} ${Qt5Concurrent_DEFINITIONS})
+    # 保存 Qt 链接库
+    set(QT_LIBS ${Qt5Core_LIBRARIES} ${Qt5Concurrent_LIBRARIES})
+    message(STATUS "Found Qt5: ${Qt5_VERSION}, Libraries: ${QT_LIBS}")
+else()
+    message(FATAL_ERROR "Qt5 Core/Concurrent not found! Install: sudo apt install qt5-default libqt5concurrent5")
+endif()
+
+# ========== 手动创建 CCCoreLibExport.h（解决头文件缺失） ==========
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
-# 2. 手动生成导出头文件（直接写入内容，无需依赖 GenerateExportHeader）
 set(EXPORT_HEADER_PATH "${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h")
 file(WRITE ${EXPORT_HEADER_PATH} "
 #ifndef CC_CORE_LIB_EXPORT_H
 #define CC_CORE_LIB_EXPORT_H
-
-// 静态编译时导出宏置空
 #define CC_CORE_LIB_API 
 #define CC_CORE_LIB_STATIC_DEFINE
 #define CC_CORE_LIB_NO_EXPORT
 #define CC_CORE_LIB_DEPRECATED __attribute__((deprecated))
-
 #endif // CC_CORE_LIB_EXPORT_H
 ")
-# 3. 添加头文件路径
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
 
 # ========== 收集所有源码 ==========
@@ -107,13 +127,16 @@ set(ALL_SOURCES
 add_executable(cc_icp ${ALL_SOURCES})
 
 # ========== 可执行目标配置 ==========
-# 头文件路径
+# 头文件路径（包含所有依赖）
 target_include_directories(cc_icp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CCCORELIB_ROOT}/include
     ${CCCORELIB_ROOT}/extern
     ${PCL_INCLUDE_DIRS}
+    ${Qt5Core_INCLUDE_DIRS}
+    ${Qt5Concurrent_INCLUDE_DIRS}
     ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports
+    /usr/include/aarch64-linux-gnu/qt5  # Qt5 兜底路径
 )
 
 # 编译选项
@@ -128,17 +151,21 @@ target_compile_options(cc_icp PRIVATE
     $<$<CONFIG:DEBUG>:-g -O0>
 )
 
-# 编译宏定义
+# 编译宏定义（启用 QtConcurrent）
 target_compile_definitions(cc_icp PRIVATE
     CC_CORE_LIB_USES_FLOAT
     PCL_NO_PRECOMPILE
     CC_CORE_LIB_STATIC_DEFINE
     CC_CORE_LIB_API=
+    CCCORELIB_USE_QT_CONCURRENT=1  # 启用 QtConcurrent
+    QT_CORE_LIB                    # 标记 Qt Core 库
+    QT_CONCURRENT_LIB              # 标记 Qt Concurrent 库
 )
 
-# 链接依赖
+# 链接依赖（核心：添加 Qt 库）
 target_link_libraries(cc_icp PRIVATE
     ${PCL_LIBRARIES}
+    ${QT_LIBS}          # Qt5 Core + Concurrent
     pthread
     z
     ${ARM_EXTRA_LIBS}
@@ -162,5 +189,6 @@ message(STATUS "Project: ${PROJECT_NAME} v${PROJECT_VERSION}")
 message(STATUS "Build Type: ${CMAKE_BUILD_TYPE}")
 message(STATUS "Architecture: ${CMAKE_SYSTEM_PROCESSOR}")
 message(STATUS "Compile Options: ${COMPILE_OPTIONS}")
+message(STATUS "Qt5 Libraries: ${QT_LIBS}")
 message(STATUS "Output Executable: ${CMAKE_CURRENT_BINARY_DIR}/bin/cc_icp")
 message(STATUS "=======================================\n")
