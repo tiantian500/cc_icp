@@ -75,7 +75,7 @@ else()
     message(FATAL_ERROR "Qt5 Core/Concurrent not found! Install: sudo apt install qt5-default libqt5concurrent5")
 endif()
 
-# ========== 手动创建 CCCoreLibExport.h ==========
+# 手动创建 CCCoreLibExport.h
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
 set(EXPORT_HEADER_PATH "${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h")
 file(WRITE ${EXPORT_HEADER_PATH} "
@@ -89,28 +89,32 @@ file(WRITE ${EXPORT_HEADER_PATH} "
 ")
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
 
-# ========== 收集所有源码 ==========
+# 收集所有源码
 set(CCCORELIB_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/libs/CCCoreLib")
 if(NOT EXISTS ${CCCORELIB_ROOT})
     message(FATAL_ERROR "CCCoreLib source not found at: ${CCCORELIB_ROOT}")
 endif()
 
-# 验证 nanoflann 文件存在（仅提示，不下载）
-set(NANOFLANN_HEADER "${CCCORELIB_ROOT}/extern/nanoflann/nanoflann.hpp")
+# 验证 nanoflann 文件存在
+set(NANOFLANN_HEADER "${CCCORELIB_ROOT}/extern/nanoflann/include/nanoflann.hpp")
 if(NOT EXISTS ${NANOFLANN_HEADER})
     message(FATAL_ERROR "nanoflann.hpp not found at: ${NANOFLANN_HEADER}! Please check the path.")
 else()
     message(STATUS "Found nanoflann.hpp: ${NANOFLANN_HEADER}")
 endif()
 
+# 添加 nanoflann 子目录（关键：引入其 CMake 配置）
+add_subdirectory("${CCCORELIB_ROOT}/extern/nanoflann" EXCLUDE_FROM_ALL)
+
+# 收集 CCCoreLib 源码
 file(GLOB_RECURSE CCCORELIB_SOURCES
     ${CCCORELIB_ROOT}/src/*.cpp
-    ${CCCORELIB_ROOT}/extern/nanoflann/*.hpp
 )
 if(NOT CCCORELIB_SOURCES)
     message(FATAL_ERROR "No CCCoreLib source files found! Check: ${CCCORELIB_ROOT}/src")
 endif()
 
+# 主程序源码
 set(MAIN_SOURCES
     src/icp_cc.cpp
 )
@@ -120,15 +124,14 @@ set(ALL_SOURCES
     ${CCCORELIB_SOURCES}
 )
 
-# ========== 创建可执行目标 ==========
+# 创建可执行目标
 add_executable(cc_icp ${ALL_SOURCES})
 
-# ========== 可执行目标配置（核心：添加 nanoflann 路径） ==========
+# 目标配置（包含路径和编译选项）
 target_include_directories(cc_icp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CCCORELIB_ROOT}/include
-    ${CCCORELIB_ROOT}/extern          # 基础路径
-    ${CCCORELIB_ROOT}/extern/nanoflann  # 关键：nanoflann 头文件路径
+    ${CCCORELIB_ROOT}/extern/nanoflann/include  # nanoflann 头文件目录
     ${PCL_INCLUDE_DIRS}
     ${Qt5Core_INCLUDE_DIRS}
     ${Qt5Concurrent_INCLUDE_DIRS}
@@ -157,7 +160,9 @@ target_compile_definitions(cc_icp PRIVATE
     QT_CONCURRENT_LIB
 )
 
+# 链接依赖（关键：添加 nanoflann 接口库）
 target_link_libraries(cc_icp PRIVATE
+    nanoflann::nanoflann  # 链接 nanoflann 接口库
     ${PCL_LIBRARIES}
     ${QT_LIBS}
     pthread
@@ -166,11 +171,13 @@ target_link_libraries(cc_icp PRIVATE
     ${OPENMP_LIBS}
 )
 
+# 输出配置
 set_target_properties(cc_icp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
     DEBUG_POSTFIX "_d"
 )
 
+# 安装规则
 install(TARGETS cc_icp
     RUNTIME DESTINATION bin
 )
