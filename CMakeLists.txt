@@ -95,19 +95,12 @@ if(NOT EXISTS ${CCCORELIB_ROOT})
     message(FATAL_ERROR "CCCoreLib source not found at: ${CCCORELIB_ROOT}")
 endif()
 
-# 检查 nanoflann 文件是否存在，不存在则自动下载
+# 验证 nanoflann 文件存在（仅提示，不下载）
 set(NANOFLANN_HEADER "${CCCORELIB_ROOT}/extern/nanoflann/nanoflann.hpp")
 if(NOT EXISTS ${NANOFLANN_HEADER})
-    message(STATUS "Downloading nanoflann.hpp to ${CCCORELIB_ROOT}/extern/nanoflann/")
-    file(MAKE_DIRECTORY ${CCCORELIB_ROOT}/extern/nanoflann)
-    file(DOWNLOAD 
-        "https://raw.githubusercontent.com/jlblancoc/nanoflann/1.4.2/include/nanoflann.hpp"
-        ${NANOFLANN_HEADER}
-        STATUS NANOFLANN_DOWNLOAD_STATUS
-    )
-    if(NOT NANOFLANN_DOWNLOAD_STATUS EQUAL 0)
-        message(FATAL_ERROR "Failed to download nanoflann.hpp! Please download manually.")
-    endif()
+    message(FATAL_ERROR "nanoflann.hpp not found at: ${NANOFLANN_HEADER}! Please check the path.")
+else()
+    message(STATUS "Found nanoflann.hpp: ${NANOFLANN_HEADER}")
 endif()
 
 file(GLOB_RECURSE CCCORELIB_SOURCES
@@ -130,11 +123,11 @@ set(ALL_SOURCES
 # ========== 创建可执行目标 ==========
 add_executable(cc_icp ${ALL_SOURCES})
 
-# ========== 可执行目标配置 ==========
+# ========== 可执行目标配置（核心：添加 nanoflann 路径） ==========
 target_include_directories(cc_icp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CCCORELIB_ROOT}/include
-    ${CCCORELIB_ROOT}/extern          # nanoflann 基础路径
+    ${CCCORELIB_ROOT}/extern          # 基础路径
     ${CCCORELIB_ROOT}/extern/nanoflann  # 关键：nanoflann 头文件路径
     ${PCL_INCLUDE_DIRS}
     ${Qt5Core_INCLUDE_DIRS}
