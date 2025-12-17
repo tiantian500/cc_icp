@@ -56,26 +56,24 @@ else()
     message(FATAL_ERROR "PCL library not found - required for point cloud processing")
 endif()
 
-# ========== 生成 CCCoreLibExport.h（兼容 CMake 3.10） ==========
-include(GenerateExportHeader)
-# 1. 手动创建输出目录
+# ========== 终极修复：手动创建 CCCoreLibExport.h ==========
+# 1. 创建输出目录
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
-# 2. 创建普通静态库目标（兼容 CMake 3.10）
-add_library(CCCoreLib_ExportHelper STATIC EXCLUDE_FROM_ALL "")
-# 3. 生成导出头文件
-generate_export_header(CCCoreLib_ExportHelper
-    EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h"
-    EXPORT_MACRO_NAME CC_CORE_LIB_API
-    STATIC_DEFINE CC_CORE_LIB_STATIC_DEFINE
-    NO_EXPORT_MACRO_NAME CC_CORE_LIB_NO_EXPORT
-    DEPRECATED_MACRO_NAME CC_CORE_LIB_DEPRECATED
-)
-# 4. 强制生成文件的自定义目标
-add_custom_target(GenerateCCCoreLibExportHeader
-    COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h
-    DEPENDS CCCoreLib_ExportHelper
-)
-# 5. 添加头文件路径（提前包含，确保后续源码能找到）
+# 2. 手动生成导出头文件（直接写入内容，无需依赖 GenerateExportHeader）
+set(EXPORT_HEADER_PATH "${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h")
+file(WRITE ${EXPORT_HEADER_PATH} "
+#ifndef CC_CORE_LIB_EXPORT_H
+#define CC_CORE_LIB_EXPORT_H
+
+// 静态编译时导出宏置空
+#define CC_CORE_LIB_API 
+#define CC_CORE_LIB_STATIC_DEFINE
+#define CC_CORE_LIB_NO_EXPORT
+#define CC_CORE_LIB_DEPRECATED __attribute__((deprecated))
+
+#endif // CC_CORE_LIB_EXPORT_H
+")
+# 3. 添加头文件路径
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
 
 # ========== 收集所有源码 ==========
@@ -105,11 +103,8 @@ set(ALL_SOURCES
     ${CCCORELIB_SOURCES}
 )
 
-# ========== 先创建可执行目标（关键！） ==========
+# ========== 创建可执行目标 ==========
 add_executable(cc_icp ${ALL_SOURCES})
-
-# ========== 再添加依赖（顺序修正） ==========
-add_dependencies(cc_icp GenerateCCCoreLibExportHeader)
 
 # ========== 可执行目标配置 ==========
 # 头文件路径
@@ -118,7 +113,7 @@ target_include_directories(cc_icp PRIVATE
     ${CCCORELIB_ROOT}/include
     ${CCCORELIB_ROOT}/extern
     ${PCL_INCLUDE_DIRS}
-    ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports  # 生成的导出头文件路径
+    ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports
 )
 
 # 编译选项
@@ -133,12 +128,12 @@ target_compile_options(cc_icp PRIVATE
     $<$<CONFIG:DEBUG>:-g -O0>
 )
 
-# 编译宏定义（核心修复）
+# 编译宏定义
 target_compile_definitions(cc_icp PRIVATE
     CC_CORE_LIB_USES_FLOAT
     PCL_NO_PRECOMPILE
-    CC_CORE_LIB_STATIC_DEFINE  # 静态编译标记
-    CC_CORE_LIB_API=           # 导出宏置空
+    CC_CORE_LIB_STATIC_DEFINE
+    CC_CORE_LIB_API=
 )
 
 # 链接依赖
