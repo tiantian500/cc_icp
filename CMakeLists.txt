@@ -56,13 +56,13 @@ else()
     message(FATAL_ERROR "PCL library not found - required for point cloud processing")
 endif()
 
-# ========== 修复：生成 CCCoreLibExport.h（兼容 CMake 3.10） ==========
+# ========== 生成 CCCoreLibExport.h（兼容 CMake 3.10） ==========
 include(GenerateExportHeader)
-# 手动创建输出目录
+# 1. 手动创建输出目录
 file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
-# 创建普通静态库目标（兼容 CMake 3.10）
+# 2. 创建普通静态库目标（兼容 CMake 3.10）
 add_library(CCCoreLib_ExportHelper STATIC EXCLUDE_FROM_ALL "")
-# 生成导出头文件
+# 3. 生成导出头文件
 generate_export_header(CCCoreLib_ExportHelper
     EXPORT_FILE_NAME "${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h"
     EXPORT_MACRO_NAME CC_CORE_LIB_API
@@ -70,14 +70,12 @@ generate_export_header(CCCoreLib_ExportHelper
     NO_EXPORT_MACRO_NAME CC_CORE_LIB_NO_EXPORT
     DEPRECATED_MACRO_NAME CC_CORE_LIB_DEPRECATED
 )
-# 强制生成文件的自定义目标
+# 4. 强制生成文件的自定义目标
 add_custom_target(GenerateCCCoreLibExportHeader
     COMMAND ${CMAKE_COMMAND} -E touch ${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports/CCCoreLibExport.h
     DEPENDS CCCoreLib_ExportHelper
 )
-# 主程序依赖头文件生成
-add_dependencies(cc_icp GenerateCCCoreLibExportHeader)
-# 添加头文件路径
+# 5. 添加头文件路径（提前包含，确保后续源码能找到）
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/cccorelib_exports)
 
 # ========== 收集所有源码 ==========
@@ -98,7 +96,7 @@ endif()
 # 2. 收集主程序源码
 set(MAIN_SOURCES
     src/icp_cc.cpp
-    # 补充其他主程序源码
+    # 补充其他主程序源码（如有）
 )
 
 # 3. 合并所有源码
@@ -107,9 +105,13 @@ set(ALL_SOURCES
     ${CCCORELIB_SOURCES}
 )
 
-# ========== 编译可执行文件 ==========
+# ========== 先创建可执行目标（关键！） ==========
 add_executable(cc_icp ${ALL_SOURCES})
 
+# ========== 再添加依赖（顺序修正） ==========
+add_dependencies(cc_icp GenerateCCCoreLibExportHeader)
+
+# ========== 可执行目标配置 ==========
 # 头文件路径
 target_include_directories(cc_icp PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
@@ -148,7 +150,7 @@ target_link_libraries(cc_icp PRIVATE
     ${OPENMP_LIBS}
 )
 
-# 可执行文件配置
+# 可执行文件输出配置
 set_target_properties(cc_icp PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/bin"
     DEBUG_POSTFIX "_d"
@@ -159,7 +161,7 @@ install(TARGETS cc_icp
     RUNTIME DESTINATION bin
 )
 
-# 构建信息
+# 构建信息汇总
 message(STATUS "\n===== Build Configuration Summary =====")
 message(STATUS "Project: ${PROJECT_NAME} v${PROJECT_VERSION}")
 message(STATUS "Build Type: ${CMAKE_BUILD_TYPE}")
